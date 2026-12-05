@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ngct-firmware-upgrade"
+version = "2.0.0"
+description = "ActargoMCU FTDI firmware programmer"
+requires-python = ">=3.9"
+dependencies = [
+  "ftd2xx",
+  "numpy",
+  "tqdm",
+  "pyserial",
+]
+
+# Installed as flat top-level modules so the existing
+# `from mot_crc_sign import MotFile` in ngct_ftdi_programmer.py keeps working.
+[tool.setuptools]
+py-modules = ["ngct_ftdi_programmer", "mot_crc_sign"]

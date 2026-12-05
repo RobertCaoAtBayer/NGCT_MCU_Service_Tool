@@ -1,0 +1,14 @@
+---
+description: CLI/protobuf submodule and pycli junction rules
+globs: pycli/**/*,submodules/cli_api/**/*,cli_motor_controller_bin.py,mcu_tcp_stream.py,service_tool/digest_worker.py
+alwaysApply: false
+---
+
+# CLI API / pycli
+
+- Source of truth: `submodules/cli_api` (`BRD_GxP_NGCT_MCU_API`).
+- Runtime import path: local `pycli/` junction → `submodules/cli_api/ngctcli/ngctcli` (`setup-pycli.cmd`).
+- Do **not** hand-edit generated `*_pb2.py`, `mcu_cli.py`, or other generated transport under the submodule/junction.
+- Do **not** edit `specification/mcu_cli_specification.json` unless the user explicitly asked. Spec ownership is the API/firmware side; this repo bumps the submodule pointer.
+- Prefer matching the `cli_api` commit used by the firmware nest when bumping.
+- Binary MCU port and FTDI debug port are separate streams; do not merge their transports.

@@ -1,0 +1,231 @@
+{
+  "x": "time_in_ms",
+  "x_label": "Time(s)",
+  "x_scale": 0.001,
+  "graphs": [
+    {
+      "name": "dual_pid_pressure",
+      "y": [
+        "flush_motor_pid",
+        "contrast_motor_pid"
+      ],
+      "secondary": [
+        "flush_pressure_kpa",
+        "contrast_pressure_kpa"
+      ],
+      "title": "",
+      "y_label": "PID",
+      "secondary_ylabel": "Pressure(kPa)",
+      "y_scale": 1.0,
+      "secondary_y_scale": 1.0
+    },
+    {
+      "name": "dual_volume_pressure",
+      "y": [
+        "flush_volume_x10",
+        "contrast_volume_x10"
+      ],
+      "secondary": [
+        "flush_pressure_kpa",
+        "contrast_pressure_kpa"
+      ],
+      "title": "volume and pressure vs time",
+      "y_label": "Volume(ml)",
+      "secondary_ylabel": "Pressure(kPa)",
+      "y_scale": 0.1,
+      "secondary_y_scale": 1.0
+    },
+    {
+      "name": "pressure_flow_adc",
+      "y": [
+        "pressure_adc",
+        "pressure_adc_j16",
+        "pressure_adc_j17"
+      ],
+      "secondary": [
+        "flow_adc"
+      ],
+      "title": "ADC vs time",
+      "y_label": "Flow (count)",
+      "secondary_ylabel": "Pressure ADC(count)",
+      "y_scale": 1.0,
+      "secondary_y_scale": 1.0
+    },
+    {
+      "name": "pressure_adc_motor_pressure",
+      "y": [
+        "pressure_adc",
+        "pressure_adc_j16",
+        "pressure_adc_j17"
+      ],
+      "secondary": [
+        "flush_pressure_kpa",
+        "contrast_pressure_kpa"
+      ],
+      "title": "",
+      "y_label": "ADC(count)",
+      "secondary_ylabel": "Pressure(kPa)",
+      "y_scale": 1.0,
+      "secondary_y_scale": 1.0
+    },
+    {
+      "name": "dual_speed_volume",
+      "y": [
+        "contrast_flow_x100",
+        "contrast_actual_speed_x100",
+        "flush_flow_x100"
+      ],
+      "secondary": [
+        "contrast_volume_x10",
+        "flush_volume_x10"
+      ],
+      "title": "speed & volume vs time",
+      "y_label": "Speed(ml/s)",
+      "secondary_ylabel": "Volume(ml)",
+      "y_scale": 0.01,
+      "secondary_y_scale": 0.1
+    },
+    {
+      "name": "flow_vs_actual_flow",
+      "y": [
+        "contrast_flow_x100"
+      ],
+      "secondary": [
+        "contrast_actual_speed_x100"
+      ],
+      "title": "",
+      "y_label": "flow",
+      "secondary_ylabel": "",
+      "y_scale": 1.0,
+      "secondary_y_scale": 1.0
+    },
+    {
+      "name": "mcu_temerature_humdity",
+      "y": [
+        "temp_flush_lr_x10",
+        "temp_contrast_lr_x10",
+        "temp_mcu_x10"
+      ],
+      "secondary": [
+        "mcu_relative_humidity_x10"
+      ],
+      "title": "",
+      "y_label": "Temperature(°C)",
+      "secondary_ylabel": "Relative Humidity",
+      "y_scale": 0.1,
+      "secondary_y_scale": 0.1
+    },
+    {
+      "name": "flush_heat_maintainer",
+      "y": [
+        "temp_flush_hm_x10"
+      ],
+      "secondary": [
+        "flush_hm_state"
+      ],
+      "title": "",
+      "y_label": "Temperature(°C)",
+      "secondary_ylabel": "HM State",
+      "y_scale": 0.1,
+      "secondary_y_scale": 1.0
+    },
+    {
+      "name": "contrast_heat_maintainer",
+      "y": [
+        "temp_contrast_hm_x10"
+      ],
+      "secondary": [
+        "contrast_hm_state"
+      ],
+      "title": "",
+      "y_label": "Temperature(°C)",
+      "secondary_ylabel": "HM State",
+      "y_scale": 0.1,
+      "secondary_y_scale": 1.0
+    },
+    {
+      "name": "battery_temp_and_state",
+      "y": [
+        "battery_temperature_x10"
+      ],
+      "secondary": [
+        "battery_level_pc"
+      ],
+      "title": "",
+      "y_label": "Temperature(°C)",
+      "secondary_ylabel": "Battery(%)",
+      "y_scale": 0.1,
+      "secondary_y_scale": 1.0
+    }
+  ],
+  "combined": [
+    "mcu_temerature_humdity"
+  ],
+  "shortcuts": [
+    {
+      "name": "pid_presusre_speed_volume",
+      "x": "time_in_ms",
+      "combined": [
+        "dual_pid_pressure",
+        "dual_speed_volume",
+        "dual_volume_pressure"
+      ],
+      "x_label": "Time(s)",
+      "x_scale": 0.001
+    },
+    {
+      "name": "graph2",
+      "x": "time_in_ms",
+      "combined": [
+        "dual_pid_pressure",
+        "dual_speed_volume",
+        "pressure_flow_adc"
+      ],
+      "x_label": "Time(s)",
+      "x_scale": 0.001
+    },
+    {
+      "name": "pressure_graphs",
+      "x": "time_in_ms",
+      "combined": [
+        "dual_pid_pressure",
+        "dual_speed_volume",
+        "dual_volume_pressure",
+        "pressure_adc_motor_pressure"
+      ],
+      "x_label": "Time(s)",
+      "x_scale": 0.001
+    },
+    {
+      "name": "flow_vs_flow_test",
+      "x": "flush_actual_speed_x100",
+      "combined": [
+        "flow_vs_actual_flow"
+      ],
+      "x_label": "",
+      "x_scale": 1.0
+    },
+    {
+      "name": "mcu_temperature",
+      "x": "time_in_ms",
+      "combined": [
+        "mcu_temerature_humdity"
+      ],
+      "x_label": "Time(s)",
+      "x_scale": 0.001
+    },
+    {
+      "name": "temperature and heat_mainainer",
+      "x": "time_in_ms",
+      "combined": [
+        "mcu_temerature_humdity",
+        "flush_heat_maintainer",
+        "contrast_heat_maintainer",
+        "battery_temp_and_state"
+      ],
+      "x_label": "Time(s)",
+      "x_scale": 0.001
+    }
+  ],
+  "active_shortcut": "mcu_temperature"
+}

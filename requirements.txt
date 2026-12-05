@@ -1,0 +1,29 @@
+# Pythonvenv setup:
+# py -m venv .venv
+# pip install -r requirements.txt
+# .venv\Scripts\activate
+#
+# Or with conda:
+# conda create --name pycli python=3.12
+# conda install --yes --file requirements.txt
+pyserial
+scikit-learn
+crc
+numpy
+pandas
+pandas-stubs
+matplotlib
+Pillow
+scipy
+tqdm
+# simpleaudio
+ftd2xx
+# Need to use  the cli protobuf files with 5.29.0 with NGCT-2620-protobuf-5-29-0-for-pycli
+# https://github.com/bayer-int/BRD_GxP_NGCT_MCU_API/tree/NGCT-2620-protobuf-5-29-0-for-pycli
+protobuf~=5.29.0
+pyinstaller
+pyyaml
+# winsound
+seaborn
+# unit test need this
+parameterized

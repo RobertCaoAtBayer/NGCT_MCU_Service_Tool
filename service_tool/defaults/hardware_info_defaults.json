@@ -1,0 +1,20 @@
+{
+  "boards": [
+    {"board": "MCU", "revision": "Aa.0", "manufacture_serial": "PA1900-VV1-WVTR-", "firmware_behavior_id": 1},
+    {"board": "FLUSH_AD", "revision": "Aa.0", "manufacture_serial": "PA1901-VV1-WVTR-", "firmware_behavior_id": 1},
+    {"board": "CONTRAST_AD", "revision": "Aa.0", "manufacture_serial": "PA1901-VV1-WVTR-", "firmware_behavior_id": 1},
+    {"board": "FLUSH_MM", "revision": "Aa.0", "manufacture_serial": "PA1910-VV1-WVTR-", "firmware_behavior_id": 1},
+    {"board": "CONTRAST_MM", "revision": "Aa.0", "manufacture_serial": "PA1910-VV1-WVTR-", "firmware_behavior_id": 1},
+    {"board": "FCM_FLUSH_PATIENT_ENCODER", "revision": "Ba.0", "manufacture_serial": "PA1920-VV1-WVTR-", "firmware_behavior_id": 1},
+    {"board": "FCM_CONTRAST_PATIENT_ENCODER", "revision": "Ba.0", "manufacture_serial": "PA1920-VV1-WVTR-", "firmware_behavior_id": 1},
+    {"board": "DISTAL_PRIME_CAP", "revision": "Ca.0", "manufacture_serial": "PA1912-VV1-WVTR-", "firmware_behavior_id": 1},
+    {"board": "SENSOR_HUB", "revision": "Aa.1", "manufacture_serial": "PA1919-VV1-WVTR-", "firmware_behavior_id": 1},
+    {"board": "DOOR", "revision": "Aa.0", "manufacture_serial": "DOOR-VV1-", "firmware_behavior_id": 1},
+    {"board": "FLUSH_FDE", "revision": "Aa.0", "manufacture_serial": "FDE-VV1-", "firmware_behavior_id": 1},
+    {"board": "CONTRAST_FDE", "revision": "Aa.0", "manufacture_serial": "FDE-VV1-", "firmware_behavior_id": 1},
+    {"board": "FLUSH_HEAT_MAINTAINER", "revision": "N/A", "manufacture_serial": "PA1917-", "firmware_behavior_id": 1},
+    {"board": "CONTRAST_HEAT_MAINTAINER", "revision": "N/A", "manufacture_serial": "PA1917-", "firmware_behavior_id": 1},
+    {"board": "BASE", "revision": "Aa.0", "manufacture_serial": "PA1904-VV1-WVTR-", "firmware_behavior_id": 1},
+    {"board": "BATTERY", "revision": "?", "manufacture_serial": "PA1308-", "firmware_behavior_id": 1}
+  ]
+}

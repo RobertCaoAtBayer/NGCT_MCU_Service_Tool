@@ -1,0 +1,32 @@
+---
+description: Always-on rails for the standalone MCU Service Tool repo
+alwaysApply: true
+---
+
+# Service Tool rail-guard
+
+This repo is a **standalone** Python desktop tool. It is not ActargoS.
+
+## Route before editing
+
+| Work | Delegate |
+|------|----------|
+| Unclear ownership or MCU/CLI semantics | `architect` |
+| Implement a planned change | `developer` |
+| New observable (RPC result path, log stem, UI bind, debug RX/TX) | `tester` in the same change |
+| After implementation | `rail-reviewer` (read-only) |
+
+## Never
+
+- Invent DIGEST bits, alerts, syringe states, or CLI meaning; use `submodules/cli_api` / firmware docs.
+- Hand-edit generated files under `submodules/cli_api` or the `pycli` junction.
+- Edit `mcu_cli_specification.json` unless the user explicitly asked; prefer bumping the submodule after an API-side change.
+- Assign saline/`FLUSH` to the right / contrast motor.
+- Weaken USB handshake, recovery attestation, hardware quarantine, or serial-register tests.
+- Rewrite vendored `firmware_upgrade/` casually — sync from MCU `python_scripts/firmware_upgrade` when programmer behavior changes.
+- Commit unless the user asked.
+
+## Debug Console
+
+FTDI (or TCP debug) RX must be shown in the Debug Console and written to the
+console transcript log under `--output_dir`. Do not drop RX silently.

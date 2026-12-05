@@ -1,0 +1,14 @@
+---
+description: USB handshake, serial register, and Hardware Info safety
+globs: service_tool/usb_*.py,service_tool/hardware_info*.py,service_tool/serial_allocator.py,service_tool/digest_worker.py,tests/test_service_tool_*.py
+alwaysApply: false
+---
+
+# USB and serial-register safety
+
+- Keep durable handshake journals and recovery attestation. Do not clear pending recovery without operator attestation after a physical MCU power-cycle.
+- Hardware Info writes reserve serials as uncertain before SET; do not release on ambiguous failure.
+- Quarantine / disconnect on hardware transport failure; do not leave the session half-open.
+- Close debug + MCU ports before FTDI D2XX flash; reconnect after.
+- Do not weaken tests that lock handshake, consent, reservation, or quarantine behavior.
+- Register uniqueness is limited to the shared `--db_dir` database; do not invent cross-machine guarantees.

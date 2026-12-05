@@ -1,0 +1,27 @@
+# Local pycli junction/symlink into submodules/cli_api
+pycli/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.env
+
+# PyInstaller / local build
+build/
+dist/
+*.spec.bak
+
+# Editor / OS
+.idea/
+.vscode/
+*.swp
+Thumbs.db
+.DS_Store
+
+# Tool runtime output (if created under repo)
+output/
+*.log

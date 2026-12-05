@@ -1,0 +1,11 @@
+---
+description: Fluid type by side — left may be saline or contrast; right is contrast only
+globs: service_tool/motor_tab.py,service_tool/injection_tab.py,service_tool/simulator_tab.py,service_tool/digest_worker.py
+alwaysApply: false
+---
+
+# Fluid type by side
+
+- Left / flush motor: `FLUID_TYPE_FLUSH` (saline) or `FLUID_TYPE_CONTRAST`.
+- Right / contrast motor: `FLUID_TYPE_CONTRAST` only. Do not assign saline/`FLUSH` to the right side.
+- Simulator tab `DEBUG_STRING` fluid actions and Fill/Prime motor commands must follow this.
