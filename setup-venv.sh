@@ -22,7 +22,8 @@ _setup_venv_die() {
 }
 
 _setup_venv_python_ok() {
-  "$1" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)' 2>/dev/null
+  # Service Tool needs Tk; Homebrew Python often needs python-tk@X.Y separately.
+  "$1" -c 'import sys; import tkinter; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)' 2>/dev/null
 }
 
 # Resolve script path when sourced or executed (bash + zsh).
@@ -46,7 +47,7 @@ for cand in python3.14 python3.13 python3.12 python3; do
 done
 
 if [ -z "$_py" ]; then
-  _setup_venv_die "Need Python 3.12+ on PATH (tried python3.14/3.13/3.12/python3). Install e.g. brew install python@3.12" || return 1
+  _setup_venv_die "Need Python 3.12+ with tkinter (tried python3.14/3.13/3.12/python3). On Homebrew: brew install python@3.14 python-tk@3.14" || return 1
 fi
 
 if [ ! -d "$VENV_DIR" ]; then
