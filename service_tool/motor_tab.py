@@ -1,7 +1,7 @@
 import tkinter as tk
 from tkinter import ttk
 
-from pycli import MotorIndex
+from pycli import ARG_VOLUME_TO_MAX, MotorIndex
 
 from service_tool.digest_worker import (
     DigestWorker,
@@ -229,7 +229,10 @@ class MotorTab(ttk.Frame):
         self._worker.enqueue("PURGE", send_purge(motor))
 
     def _on_fill(self, motor: MotorIndex):
-        self._worker.enqueue("FILL", send_fill(motor, self._volume_x10(), self._speed_x10()))
+        # FILL always uses ARG_VOLUME_TO_MAX; Volume/Max UI still apply to Prime/Piston.
+        self._worker.enqueue(
+            "FILL", send_fill(motor, ARG_VOLUME_TO_MAX, self._speed_x10())
+        )
 
     def _on_piston(self, motor: MotorIndex):
         self._worker.enqueue("PISTON", send_piston(motor, self._volume_x10(), self._speed_x10()))
