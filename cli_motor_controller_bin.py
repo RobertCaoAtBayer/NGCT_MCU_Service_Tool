@@ -272,47 +272,77 @@ class BinaryMotorController(McuCli):
     def find_mcu_debug_port() -> str:
         """Locate the serial port name of the MCU's FTDI debug interface.
 
-        Enumerates FTDI devices via ``ftd2xx`` and looks for the one whose
-        description is ``NGCT``. The matching device's FTDI serial number is
-        then correlated against the system's serial ports (``list_ports``) to
-        find the corresponding COM port.
+        Prefer D2XX (``ftd2xx``): find description exactly ``NGCT``, then
+        correlate against ``list_ports`` by FTDI serial number (``sn`` equal /
+        prefix, or serial present in ``hwid`` as ``SER=...``) **and**
+        ``info.description`` exactly ``NGCT``. Product alone is not enough for
+        the VCP node; VID:PID alone is not used for correlation (avoids
+        selecting USB-RS485).
+
+        If D2XX is unavailable (``ImportError``) or finds no NGCT device,
+        Darwin/Linux fall back to the first ``list_ports`` entry whose
+        description is exactly ``NGCT`` (AppleUSBFTDI VCP case). Windows has
+        no pyserial fallback.
 
         Returns:
             str: The port identifier for the matched device -- the port name
             (e.g. ``COM5``) on Windows, or the device path (e.g.
-            ``/dev/ttyUSB0``) on other platforms. Returns an empty string if no
-            matching NGCT debug port is found.
+            ``/dev/cu.usbserial-...``) on other platforms. Empty string if no
+            NGCT debug port can be resolved.
+
+        Raises:
+            ValueError: If D2XX sees NGCT but no serial-correlated VCP node is
+            present (typical with D2xxHelper / AppleUSBFTDI blocked). Does not
+            fall back to pyserial or select USB-RS485.
         """
+        is_windows = platform.system().lower().startswith("win")
+
+        def _pyserial_exact_ngct() -> str:
+            if is_windows:
+                return ""
+            for info in sorted(list_ports.comports()):
+                if (info.description or "") == "NGCT":
+                    return info.device
+            return ""
+
         try:
             import ftd2xx as ftdi
         except ImportError:
-            return ""
+            return _pyserial_exact_ngct()
+
+        saw_ngct = False
         for i in range(ftdi.createDeviceInfoList()):
             device_info = ftdi.getDeviceInfoDetail(i)
-            if "description" in device_info and device_info["description"] == b"NGCT":
-                print("Found NGCT", device_info)
-                ftdi_serial = device_info["serial"]
-                if isinstance(ftdi_serial, bytes):
-                    ftdi_serial = ftdi_serial.decode(errors="ignore")
-                ftdi_vid = (device_info["id"] >> 16) & 0xFFFF
-                ftdi_pid = device_info["id"] & 0xFFFF
-                vid_pid_str = "%04x:%04x" % (ftdi_vid, ftdi_pid)
-                is_windows = platform.system().lower().startswith("win")
-                for info in sorted(list_ports.comports()):
-                    sn = info.serial_number or ""
-                    hwid = info.hwid or ""
-                    print(info, ftdi_serial, sn, hwid)
-                    sn_match = (
-                        sn == ftdi_serial
-                        or sn.startswith(ftdi_serial)
-                        or ftdi_serial in hwid
-                        or vid_pid_str in hwid.lower()
-                    )
-                    if ftdi_serial and sn_match:
-                        if is_windows:
-                            return info.name
-                        return info.device
-        return ""
+            if "description" not in device_info or device_info["description"] != b"NGCT":
+                continue
+            saw_ngct = True
+            print("Found NGCT", device_info)
+            ftdi_serial = device_info["serial"]
+            if isinstance(ftdi_serial, bytes):
+                ftdi_serial = ftdi_serial.decode(errors="ignore")
+            if not ftdi_serial:
+                continue
+            for info in sorted(list_ports.comports()):
+                sn = info.serial_number or ""
+                hwid = info.hwid or ""
+                print(info, ftdi_serial, sn, hwid)
+                sn_match = (
+                    sn == ftdi_serial
+                    or sn.startswith(ftdi_serial)
+                    or ftdi_serial in hwid
+                )
+                if sn_match and (info.description or "") == "NGCT":
+                    if is_windows:
+                        return info.name
+                    return info.device
+
+        if saw_ngct:
+            raise ValueError(
+                "NGCT is visible to D2XX but no VCP serial node is present "
+                "(typical with D2xxHelper / AppleUSBFTDI blocked); "
+                "Debug Console cannot open."
+            )
+        return _pyserial_exact_ngct()
 
     @staticmethod
     def open_debug_stream(stream_type: str = "usb", host: str = "127.0.0.1",

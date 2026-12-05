@@ -4,6 +4,7 @@ from __future__ import annotations
 import ctypes
 import os
 import sqlite3
+import sys
 import uuid
 from contextlib import closing, contextmanager
 
@@ -22,12 +23,32 @@ class UsbRecoveryRequired(UsbHandshakeError):
 
 
 def default_handshake_path():
-    if os.name != "nt":
-        raise UsbHandshakeError("A machine-wide USB handshake store is not configured for this operating system.")
-    buffer = ctypes.create_unicode_buffer(32768)
-    if ctypes.windll.shell32.SHGetFolderPathW(None, 35, None, 0, buffer) != 0 or not buffer.value:
-        raise UsbHandshakeError("Cannot locate the machine-wide ProgramData directory.")
-    return os.path.join(buffer.value, "Actargo", "ServiceTool", "usb_handshake_state.sqlite3")
+    if os.name == "nt":
+        buffer = ctypes.create_unicode_buffer(32768)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, 35, None, 0, buffer) != 0 or not buffer.value:
+            raise UsbHandshakeError("Cannot locate the machine-wide ProgramData directory.")
+        return os.path.join(buffer.value, "Actargo", "ServiceTool", "usb_handshake_state.sqlite3")
+
+    def _resolved_home():
+        home = os.path.expanduser("~")
+        if not home or home == "~":
+            raise UsbHandshakeError("Cannot locate the user home directory for the USB handshake store.")
+        return home
+
+    if sys.platform == "darwin":
+        return os.path.join(
+            _resolved_home(), "Library", "Application Support", "Actargo", "ServiceTool",
+            "usb_handshake_state.sqlite3",
+        )
+
+    xdg = os.environ.get("XDG_DATA_HOME")
+    if xdg:
+        root = xdg
+    else:
+        root = os.path.join(_resolved_home(), ".local", "share")
+    if not root:
+        raise UsbHandshakeError("Cannot locate the user data directory for the USB handshake store.")
+    return os.path.join(root, "Actargo", "ServiceTool", "usb_handshake_state.sqlite3")
 
 
 def shared_handshake_path():

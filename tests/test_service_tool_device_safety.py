@@ -21,6 +21,7 @@ from service_tool.app import ConnectionConfig, ServiceToolApp, parse_args, parse
 from service_tool.digest_worker import (
     DigestWorker,
     _open_stream,
+    detect_usb_debug_port,
     detect_usb_mcu_port,
     preflight_usb_ports,
 )
@@ -28,7 +29,7 @@ from service_tool.hardware_info import BoardDefaults, HardwareOperations, Hardwa
 from service_tool.hardware_info_tab import HardwareInfoTab
 from service_tool.usb_handshake import UNKNOWN_BASELINE, UsbHandshakeError, UsbHandshakeJournal
 from service_tool.usb_stream import SelectedUsbStream
-from cli_motor_controller_bin import McuDebugUsbStream
+from cli_motor_controller_bin import BinaryMotorController, McuDebugUsbStream
 from service_tool_test_support import (
     clear_tk_traces, collect_tk_objects, join_worker, modal_guard, provision_recovered_test_journal,
     require_workers_stopped, stop_workers, wait_worker_event, worker_scope,
@@ -418,6 +419,284 @@ class UsbPortTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "No MCU USB Serial Device"):
                 detect_usb_mcu_port()
 
+    def test_detect_usb_mcu_port_darwin_selects_usbmodem_only(self):
+        ports = [
+            SimpleNamespace(device="/dev/cu.usbmodem00000000000011", description="n/a"),
+            SimpleNamespace(device="/dev/cu.usbserial-B003G0IB", description="NGCT"),
+            SimpleNamespace(device="/dev/cu.usbserial-AV0LTPR0", description="USB-RS485"),
+        ]
+        with patch("service_tool.digest_worker.platform.system", return_value="Darwin"), \
+             patch("service_tool.digest_worker.list_ports.comports", return_value=ports):
+            self.assertEqual(detect_usb_mcu_port(), "/dev/cu.usbmodem00000000000011")
+
+    def test_detect_usb_mcu_port_darwin_excludes_usbserial(self):
+        ports = [
+            SimpleNamespace(device="/dev/cu.usbserial-B003G0IB", description="NGCT"),
+            SimpleNamespace(device="/dev/cu.usbserial-AV0LTPR0", description="USB-RS485"),
+        ]
+        with patch("service_tool.digest_worker.platform.system", return_value="Darwin"), \
+             patch("service_tool.digest_worker.list_ports.comports", return_value=ports):
+            with self.assertRaisesRegex(ValueError, "No MCU USB Serial Device"):
+                detect_usb_mcu_port()
+
+    def test_detect_usb_mcu_port_linux_matches_cdc_description(self):
+        ports = [
+            SimpleNamespace(device="/dev/ttyACM0", description="STM32 Virtual COM Port CDC"),
+            SimpleNamespace(device="/dev/ttyUSB0", description="FTDI USB Serial Device"),
+        ]
+        with patch("service_tool.digest_worker.platform.system", return_value="Linux"), \
+             patch("service_tool.digest_worker.list_ports.comports", return_value=ports):
+            self.assertEqual(detect_usb_mcu_port(), "/dev/ttyACM0")
+        ftdi_only = [SimpleNamespace(device="/dev/ttyUSB0", description="FTDI USB Serial Device")]
+        with patch("service_tool.digest_worker.platform.system", return_value="Linux"), \
+             patch("service_tool.digest_worker.list_ports.comports", return_value=ftdi_only):
+            with self.assertRaisesRegex(ValueError, "No MCU USB Serial Device"):
+                detect_usb_mcu_port()
+
+    def test_detect_usb_mcu_port_windows_matches_usb_serial_device(self):
+        ports = [
+            SimpleNamespace(device="COM3", description="USB Serial Device (COM3)"),
+            SimpleNamespace(device="COM4", description="USB Serial Port"),
+        ]
+        with patch("service_tool.digest_worker.platform.system", return_value="Windows"), \
+             patch("service_tool.digest_worker.list_ports.comports", return_value=ports):
+            self.assertEqual(detect_usb_mcu_port(), "COM3")
+
+    class _FakeComport:
+        """ListPortInfo-like object sortable by ``device`` (``sorted(comports())``)."""
+
+        def __init__(self, **kwargs):
+            for key, value in kwargs.items():
+                setattr(self, key, value)
+
+        def __lt__(self, other):
+            return self.device < other.device
+
+    @classmethod
+    def _fake_comport(cls, **kwargs):
+        return cls._FakeComport(**kwargs)
+
+    @staticmethod
+    def _d2xx_ngct_module(serial=b"B003G0IB", device_id=0x04036001):
+        """Fake ftd2xx module with one NGCT device (description exact match)."""
+        ftdi = MagicMock()
+        ftdi.createDeviceInfoList.return_value = 1
+        ftdi.getDeviceInfoDetail.return_value = {
+            "description": b"NGCT",
+            "serial": serial,
+            "id": device_id,
+        }
+        return ftdi
+
+    def _run_find_mcu_debug_port(self, system, ports, *, ftdi):
+        with patch.dict(sys.modules, {"ftd2xx": ftdi}), \
+             patch("cli_motor_controller_bin.platform.system", return_value=system), \
+             patch("cli_motor_controller_bin.list_ports.comports", return_value=ports):
+            return BinaryMotorController.find_mcu_debug_port()
+
+    def test_find_mcu_debug_port_d2xx_correlates_darwin_device(self):
+        ports = [
+            self._fake_comport(
+                device="/dev/cu.usbmodem00000000000011",
+                description="n/a",
+                product=None,
+                serial_number=None,
+                hwid="",
+                name=None,
+            ),
+            self._fake_comport(
+                device="/dev/cu.usbserial-B003G0IB",
+                description="NGCT",
+                product="NGCT",
+                serial_number="B003G0IB",
+                hwid="USB VID:PID=0403:6001 SER=B003G0IB",
+                name="cu.usbserial-B003G0IB",
+            ),
+            self._fake_comport(
+                device="/dev/cu.usbserial-AV0LTPR0",
+                description="USB-RS485",
+                product="USB-RS485",
+                serial_number="AV0LTPR0",
+                # Unrelated FTDI node: different serial; omit shared VID:PID so
+                # correlation cannot treat RS485 as the NGCT VCP.
+                hwid="USB VID:PID=0403:6015 SER=AV0LTPR0",
+                name="cu.usbserial-AV0LTPR0",
+            ),
+        ]
+        found = self._run_find_mcu_debug_port("Darwin", ports, ftdi=self._d2xx_ngct_module())
+        self.assertEqual(found, "/dev/cu.usbserial-B003G0IB")
+        self.assertNotEqual(found, "/dev/cu.usbserial-AV0LTPR0")
+
+    def test_find_mcu_debug_port_d2xx_correlates_windows_com_name(self):
+        ports = [
+            self._fake_comport(
+                device="COM9",
+                description="NGCT",
+                product="NGCT",
+                serial_number="B003G0IB",
+                hwid="USB VID:PID=0403:6001 SER=B003G0IB",
+                name="COM9",
+            ),
+            self._fake_comport(
+                device="COM8",
+                description="USB-RS485",
+                product="USB-RS485",
+                serial_number="AV0LTPR0",
+                hwid="USB VID:PID=0403:6015 SER=AV0LTPR0",
+                name="COM8",
+            ),
+        ]
+        found = self._run_find_mcu_debug_port("Windows", ports, ftdi=self._d2xx_ngct_module())
+        self.assertEqual(found, "COM9")
+        self.assertNotEqual(found, "COM8")
+
+    def test_find_mcu_debug_port_d2xx_rejects_serial_match_without_ngct_description(self):
+        """Serial-correlated VCP with product NGCT but description USB-RS485 must not select."""
+        ports = [
+            self._fake_comport(
+                device="/dev/cu.usbserial-B003G0IB",
+                description="USB-RS485",
+                product="NGCT",
+                serial_number="B003G0IB",
+                hwid="USB VID:PID=0403:6001 SER=B003G0IB",
+                name="cu.usbserial-B003G0IB",
+            ),
+        ]
+        with self.assertRaisesRegex(ValueError, r"D2xxHelper|no VCP serial node"):
+            self._run_find_mcu_debug_port("Darwin", ports, ftdi=self._d2xx_ngct_module())
+
+    def test_find_mcu_debug_port_empty_or_import_error_falls_back_to_ngct_on_darwin(self):
+        """Empty D2XX / ImportError on Darwin → pyserial exact NGCT description."""
+        ngct_looking_ports = [
+            self._fake_comport(
+                device="/dev/cu.usbserial-B003G0IB",
+                description="NGCT",
+                product="NGCT",
+                serial_number="B003G0IB",
+                hwid="USB VID:PID=0403:6001 SER=B003G0IB",
+                name="cu.usbserial-B003G0IB",
+            ),
+        ]
+        # ImportError: ftd2xx unavailable — Darwin/Linux pyserial exact-NGCT fallback.
+        with patch.dict(sys.modules, {"ftd2xx": None}), \
+             patch("cli_motor_controller_bin.platform.system", return_value="Darwin"), \
+             patch("cli_motor_controller_bin.list_ports.comports", return_value=ngct_looking_ports):
+            self.assertEqual(
+                BinaryMotorController.find_mcu_debug_port(),
+                "/dev/cu.usbserial-B003G0IB",
+            )
+        # D2XX present but no NGCT devices — same Darwin fallback.
+        empty = MagicMock()
+        empty.createDeviceInfoList.return_value = 0
+        self.assertEqual(
+            self._run_find_mcu_debug_port("Darwin", ngct_looking_ports, ftdi=empty),
+            "/dev/cu.usbserial-B003G0IB",
+        )
+
+    def test_find_mcu_debug_port_empty_d2xx_fallback_requires_exact_ngct_description(self):
+        """Darwin/Linux empty-D2XX fallback: product NGCT alone must not match."""
+        product_only = [
+            self._fake_comport(
+                device="/dev/cu.usbserial-B003G0IB",
+                description="USB Serial",
+                product="NGCT",
+                serial_number="B003G0IB",
+                hwid="USB VID:PID=0403:6001 SER=B003G0IB",
+                name="cu.usbserial-B003G0IB",
+            ),
+        ]
+        exact_description = [
+            self._fake_comport(
+                device="/dev/cu.usbserial-B003G0IB",
+                description="NGCT",
+                product="NGCT",
+                serial_number="B003G0IB",
+                hwid="USB VID:PID=0403:6001 SER=B003G0IB",
+                name="cu.usbserial-B003G0IB",
+            ),
+        ]
+        empty = MagicMock()
+        empty.createDeviceInfoList.return_value = 0
+        for system in ("Darwin", "Linux"):
+            with self.subTest(system=system, case="product_only"):
+                self.assertEqual(
+                    self._run_find_mcu_debug_port(system, product_only, ftdi=empty),
+                    "",
+                )
+            with self.subTest(system=system, case="exact_description"):
+                self.assertEqual(
+                    self._run_find_mcu_debug_port(system, exact_description, ftdi=empty),
+                    "/dev/cu.usbserial-B003G0IB",
+                )
+
+    def test_find_mcu_debug_port_empty_d2xx_returns_empty_on_windows(self):
+        """Windows has no pyserial NGCT fallback when D2XX is empty or missing."""
+        ngct_looking_ports = [
+            self._fake_comport(
+                device="COM9",
+                description="NGCT",
+                product="NGCT",
+                serial_number="B003G0IB",
+                hwid="USB VID:PID=0403:6001 SER=B003G0IB",
+                name="COM9",
+            ),
+        ]
+        with patch.dict(sys.modules, {"ftd2xx": None}), \
+             patch("cli_motor_controller_bin.platform.system", return_value="Windows"), \
+             patch("cli_motor_controller_bin.list_ports.comports", return_value=ngct_looking_ports):
+            self.assertEqual(BinaryMotorController.find_mcu_debug_port(), "")
+        empty = MagicMock()
+        empty.createDeviceInfoList.return_value = 0
+        self.assertEqual(
+            self._run_find_mcu_debug_port("Windows", ngct_looking_ports, ftdi=empty),
+            "",
+        )
+
+    def test_find_mcu_debug_port_d2xx_ngct_without_vcp_raises(self):
+        ftdi = self._d2xx_ngct_module()
+        rs485_only = [
+            self._fake_comport(
+                device="/dev/cu.usbserial-AV0LTPR0",
+                description="USB-RS485",
+                product="USB-RS485",
+                serial_number="AV0LTPR0",
+                hwid="USB VID:PID=0403:6015 SER=AV0LTPR0",
+                name="cu.usbserial-AV0LTPR0",
+            ),
+        ]
+        # Same FTDI chip family as NGCT (0403:6001) but different serial — must
+        # not correlate by VID:PID alone (real user bug: picked RS485 AV0LTPR0).
+        rs485_same_vid_pid = [
+            self._fake_comport(
+                device="/dev/cu.usbserial-AV0LTPR0",
+                description="USB-RS485",
+                product="USB-RS485",
+                serial_number="AV0LTPR0",
+                hwid="USB VID:PID=0403:6001 SER=AV0LTPR0",
+                name="cu.usbserial-AV0LTPR0",
+            ),
+        ]
+        for ports in ([], rs485_only, rs485_same_vid_pid):
+            with self.subTest(ports=[p.device for p in ports] if ports else []):
+                with self.assertRaisesRegex(ValueError, r"D2xxHelper|no VCP serial node"):
+                    self._run_find_mcu_debug_port("Darwin", ports, ftdi=ftdi)
+
+    def test_detect_usb_debug_port_propagates_no_vcp_value_error(self):
+        ftdi = self._d2xx_ngct_module()
+        with patch.dict(sys.modules, {"ftd2xx": ftdi}), \
+             patch("cli_motor_controller_bin.platform.system", return_value="Darwin"), \
+             patch("cli_motor_controller_bin.list_ports.comports", return_value=[]):
+            with self.assertRaisesRegex(ValueError, r"D2xxHelper|no VCP serial node"):
+                detect_usb_debug_port()
+
+    def test_detect_usb_debug_port_empty_find_raises_missing_message(self):
+        with patch(
+            "service_tool.digest_worker.BinaryMotorController.find_mcu_debug_port",
+            return_value="",
+        ):
+            with self.assertRaisesRegex(ValueError, "No MCU FTDI NGCT debug port found"):
+                detect_usb_debug_port()
+
     def test_preflight_usb_requires_debug_port(self):
         with patch("service_tool.digest_worker.detect_usb_mcu_port", return_value="COM1"), \
              patch("service_tool.digest_worker.detect_usb_debug_port",
@@ -789,7 +1068,11 @@ os._exit(48)
                 opened.append("SET_SERVICE_MODE")
                 return reply(Result.RESULT_INVALID_COMMAND, McuResponseMsg.SET_SERVICE_MODE_Response())
             def update_digest(self, **_kwargs):
-                return object()
+                # None avoids an immediate digest-log path that would tear down the
+                # session before hardware_session_active can be observed.
+                return None
+            def get_output_full_path(self, name):
+                return name
         with patch("service_tool.digest_worker._open_stream",
                    side_effect=lambda *args: opened.append(args[2]) or SimpleNamespace(close=lambda: None)), \
              patch("service_tool.digest_worker.BinaryMotorController", Controller), worker_scope(worker):

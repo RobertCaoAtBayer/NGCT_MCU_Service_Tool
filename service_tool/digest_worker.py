@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import platform
 import queue
 import threading
 import time
@@ -17,6 +18,7 @@ from pycli import (
     CalibrationType,
     McuCommandMsg,
     McuResponseMsg,
+    McuUsbStream,
     MotorIndex,
     PinchIndex,
     Result,
@@ -29,6 +31,18 @@ CommandFn = Callable[[BinaryMotorController], object]
 DIGEST_PERIOD_S = 0.100
 MAX_DIGEST_FAILURES = 5
 
+
+def _is_mcu_pcdc_port(info) -> bool:
+    """True if *info* matches the MCU PCDC port for this OS (McuUsbStream needles)."""
+    system = platform.system()
+    if system == "Windows":
+        return McuUsbStream.MCU_USB_NAME_WINDOWS in (info.description or "")
+    if system == "Darwin":
+        # Path-only: cu.usbmodem… (PCDC); never cu.usbserial-* (FTDI debug).
+        return McuUsbStream.MCU_USB_NAME_MACOS in (info.device or "")
+    return McuUsbStream.MCU_USB_NAME_LINUX in (info.description or "")
+
+
 def get_ports_by_name(name: str) -> list[str]:
     ports = []
     for info in sorted(list_ports.comports(), key=lambda item: item.device):
@@ -37,9 +51,12 @@ def get_ports_by_name(name: str) -> list[str]:
     return ports
 
 
-def list_serial_ports(name: str = "USB Serial Device") -> list[str]:
+def list_serial_ports(name: str = "") -> list[str]:
+    """List MCU PCDC ports for this OS. Non-empty *name* further filters by description."""
     ports = []
     for info in sorted(list_ports.comports(), key=lambda item: item.device):
+        if not _is_mcu_pcdc_port(info):
+            continue
         if name and name not in (info.description or ""):
             continue
         label = info.device
@@ -62,7 +79,12 @@ def detect_usb_mcu_port() -> str:
 
 
 def detect_usb_debug_port() -> str:
-    """Return the NGCT FTDI debug port, or raise if it cannot be resolved."""
+    """Return the NGCT FTDI debug port, or raise if it cannot be resolved.
+
+    Propagates ``ValueError`` from ``find_mcu_debug_port`` when D2XX sees NGCT
+    but no VCP node correlates. Empty string becomes the generic missing-port
+    message.
+    """
     device = BinaryMotorController.find_mcu_debug_port()
     if not device:
         raise ValueError("No MCU FTDI NGCT debug port found. Connect the debug cable and retry.")

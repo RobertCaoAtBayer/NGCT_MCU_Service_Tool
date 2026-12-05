@@ -49,6 +49,39 @@ pip install -r requirements.txt
 
 `firmware_upgrade/` is a **vendored snapshot** of MCU `python_scripts/firmware_upgrade` (`ngct_ftdi_programmer`, `mot_crc_sign`, …). Sync that tree from `BRD_GxP_NGCT_MCU` when programmer behavior changes; it is not a submodule.
 
+### macOS: FTDI D2XX (required for firmware upgrade)
+
+The Python package `ftd2xx` (in `requirements.txt`) is not enough on its own. Firmware upgrade uses D2XX CBUS bit-bang on the **NGCT** FTDI; that needs FTDI’s native `libftd2xx` and a free USB claim (Apple’s VCP must not own the device).
+
+**1. Install the D2XX library** (from [FTDI D2XX Drivers](https://ftdichip.com/drivers/d2xx-drivers/), macOS package — currently 1.4.36):
+
+```bash
+# Mount the DMG (path may vary), then:
+sudo mkdir -p /usr/local/lib /usr/local/include
+sudo cp /Volumes/dmg/release/build/libftd2xx.1.4.36.dylib /usr/local/lib/
+sudo ln -sf /usr/local/lib/libftd2xx.1.4.36.dylib /usr/local/lib/libftd2xx.dylib
+sudo cp /Volumes/dmg/release/ftd2xx.h /Volumes/dmg/release/WinTypes.h /usr/local/include/
+```
+
+Confirm: `/usr/local/lib/libftd2xx.dylib` exists and `python -c "import ftd2xx; print(ftd2xx.getLibraryVersion())"` works in the Service Tool venv.
+
+**2. Free NGCT from AppleUSBFTDI** — otherwise `ftd2xx.createDeviceInfoList()` returns `0` even with the library installed. Apple’s DriverKit VCP (`AppleUSBFTDI`) matches FTDI VID/PID `0403:6001` and creates `/dev/cu.usbserial-*`.
+
+- Preferred (survives reboot): install FTDI **D2xxHelper** from the same D2XX download page, reboot, reconnect the NGCT cable.
+- Temporary (until reboot; often fails on recent macOS DriverKit):  
+  `sudo kextunload -b com.apple.driver.AppleUSBFTDI`
+
+**3. Verify D2XX sees NGCT** (description must be exactly `NGCT`; do not use a USB-RS485 cable):
+
+```bash
+python -c "import ftd2xx as f; n=f.createDeviceInfoList(); print('count', n);
+[print(f.getDeviceInfoDetail(i)) for i in range(n)]"
+```
+
+**Notes:**
+- Debug Console prefers D2XX (`NGCT`) then serial-number correlation to a VCP node (`/dev/cu.usbserial-…`) that also has description exactly `NGCT`. If D2XX sees no NGCT (e.g. AppleUSBFTDI owns the device), Darwin/Linux fall back to the first VCP whose description is exactly `NGCT`. D2xxHelper may remove `cu.usbserial` nodes so Debug Console preflight fails until VCP is restored; firmware flash still uses D2XX after Service Tool closes the ports.
+- MCU binary CLI (PCDC) is separate: `/dev/cu.usbmodem…` (product `ACTARGO MOTOR CONTROLLER`). It does not use D2XX.
+
 ## Run
 
 From the repo root, with `pycli` linked and deps installed:
@@ -67,7 +100,7 @@ make-exe.cmd
 
 PyInstaller writes `ServiceTool.exe` to `build\dist\` (work files under `build\work\`). The onefile build excludes unused scientific packages from the shared venv to keep size down; `sqlite3` and `ftd2xx` remain available.
 
-- **USB** (default): before the GUI starts, requires a MCU `USB Serial Device` (first match if several) and an NGCT FTDI debug port. If either is missing, the process prints an error to stderr and exits without opening the GUI. On success it auto-connects both streams.
+- **USB** (default): before the GUI starts, requires an MCU PCDC port (Windows: `USB Serial Device`; macOS: `/dev/cu.usbmodem…`) and an NGCT FTDI debug port (D2XX `NGCT` with serial-correlated VCP; on Darwin/Linux, exact-`NGCT` VCP if D2XX is empty). If either is missing, the process prints an error to stderr and exits without opening the GUI. On success it auto-connects both streams. Firmware upgrade on macOS also needs D2XX — see **macOS: FTDI D2XX** above.
 - **TCP** (`--tcp HOST:PORT`): binary CLI to that endpoint; debug CLI to `HOST:(PORT+1)` (example `--tcp 127.0.0.1:5555` → debug `5556`). Start the simulator first. The **Simulator** tab appears for a live TCP session and sends `DEBUG_STRING` actions (install syringe, find-plunger position, motor volume, fluid type, hardware signals).
 - **`--output_dir`**: digest CSV and USB serial logs. Empty/omitted defaults to `~/actargo_service_tool/<tool_version>/` (currently `0.1.0`).
 - **`--db_dir`**: serial register (`serial_numbers.db`), Hardware Info defaults, plot config, and protocol library JSON. Empty/omitted defaults to `~/actargo_service_tool/db/` (shared across tool versions). On first use package seeds under `service_tool/defaults/` are copied here if missing; the tool always loads the copies under `--db_dir`.
@@ -101,7 +134,7 @@ The register identifies a serial by board type, not by physical board. A manual 
 
 An unsuccessful GET cannot distinguish a blank board from a faulty configured board. Auto stops for that board; inspect it and use manual Update if appropriate. Auto and manual Update reserve the affected serial as uncertain before SET, so a failed response or process interruption cannot silently release it for reuse. After an interrupted or failed write, inspect and reconcile the board and register before assigning another serial. A transport timeout requires disconnecting and reconnecting before further hardware operations. Hardware Info requires a correctly typed USB `SET_SERVICE_MODE` response. `RESULT_OK` means service mode is verified; any other typed result is accepted only as a synchronization boundary (service mode was not enabled; the checked-out firmware's hardware-info handlers do not depend on it). This boundary assumes firmware processes commands and responses sequentially on the same ordered stream.
 
-Before the first USB connection with this recovery mechanism, and after an interrupted or ambiguous service-mode handshake, the operator must power-cycle each affected original MCU, inspect and reconcile the boards and register, and explicitly confirm recovery before connecting. The tool cannot verify a physical power cycle. Durable handshake state and lock files are stored under Windows ProgramData in `Actargo\ServiceTool` and alongside the shared register. Do not remove or replace them while the tool is in use. Recovery coordination requires reliable SQLite locking and either the same machine or the same shared register; different machines using different registers are not coordinated.
+Before the first USB connection with this recovery mechanism, and after an interrupted or ambiguous service-mode handshake, the operator must power-cycle each affected original MCU, inspect and reconcile the boards and register, and explicitly confirm recovery before connecting. The tool cannot verify a physical power cycle. Durable handshake state and lock files are stored under Windows ProgramData in `Actargo\ServiceTool`, on macOS under `~/Library/Application Support/Actargo/ServiceTool` (per-user), on Linux under `$XDG_DATA_HOME/Actargo/ServiceTool` or `~/.local/share/Actargo/ServiceTool` (per-user), and alongside the shared register. Do not remove or replace them while the tool is in use. Recovery coordination requires reliable SQLite locking and either the same machine or the same shared register; different machines using different registers are not coordinated.
 
 The service tool adds nullable `issued_serial.firmware_behavior`, `issued_serial.write_status`, and `issued_serial.write_reservation` columns to the shared database if needed. Existing or discovered records have `NULL` when a value is unknown. An uncertain write is marked `uncertain`; a manual Update of that same board type and serial requires confirmation that the original board was inspected and any pending write stopped. A successful manual Update then clears that status for its submitted SubSystemSN; this is not a way to verify persistence of an Auto manufacturing assignment. For uncertain Auto assignments, inspect the original board and register using the reported raw allocation key, stop pending writes, and reconcile the manufacturing assignment before retrying; do not treat an empty GET serial or manual SubSystemSN write as manufacturing persistence confirmation. A successful write records the latest submitted behavior in a separate database transaction after serial registration; a failure is reported because the board and register may then disagree. Other tools can still create records with `NULL`. Concurrent writers are not guaranteed atomic ordering for this follow-up update. A device write and database commit cannot be atomic with each other, so an abrupt process or power loss can also require reconciliation.
 
