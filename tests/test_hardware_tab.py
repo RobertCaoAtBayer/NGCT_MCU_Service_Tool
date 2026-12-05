@@ -128,7 +128,7 @@ class HardwareInfoTabTest(unittest.TestCase):
         self.assertEqual(self.tab.HEADERS, (
             "Board", "SubSystemSN", "Revision", "ManufacturingSN", "FW", "Write", "Auto"
         ))
-        self.assertEqual(self.tab.WIDTHS[-1], 2)
+        self.assertEqual(self.tab.WIDTHS, (20, 8, 20, 2))
         self.assertTrue(self.tab._read_button.instate(["disabled"]))
         self.tab.set_connection(True, "tcp")
         self.assertTrue(self.tab._read_button.instate(["disabled"]))
@@ -139,41 +139,43 @@ class HardwareInfoTabTest(unittest.TestCase):
         self.assertEqual([var.get() for var in row], [
             "", self.board.revision, self.board.manufacture_serial, str(self.board.firmware_behavior_id)
         ])
-        self.assertTrue(write_button.instate(["disabled"]))
-        self.assertFalse(auto_button.instate(["disabled"]))
+        self.assertEqual(str(write_button.cget("state")), "disabled")
+        self.assertNotEqual(str(auto_button.cget("state")), "disabled")
         row[0].set("AD000999")
-        self.assertFalse(write_button.instate(["disabled"]))
-        self.assertTrue(auto_button.instate(["disabled"]))
+        self.assertNotEqual(str(write_button.cget("state")), "disabled")
+        self.assertEqual(str(auto_button.cget("state")), "disabled")
 
     def test_write_button_tracks_any_field_edit_and_clears_after_apply(self):
         self.tab.set_connection(True, "usb")
         row = self.tab._rows[self.board.board]
         write_button = self.tab._buttons[self.board.board][0]
         baseline = [variable.get() for variable in row]
-        self.assertTrue(write_button.instate(["disabled"]))
+        self.assertEqual(str(write_button.cget("state")), "disabled")
 
         for index, value in enumerate(("AD000123", "Bb.1", "EXAMPLE", "12")):
             row[index].set(value)
-            self.assertFalse(write_button.instate(["disabled"]), f"field {index} should enable Write")
+            self.assertNotEqual(str(write_button.cget("state")), "disabled",
+                                f"field {index} should enable Write")
             row[index].set(baseline[index])
-            self.assertTrue(write_button.instate(["disabled"]), f"reverting field {index} should disable Write")
+            self.assertEqual(str(write_button.cget("state")), "disabled",
+                             f"reverting field {index} should disable Write")
 
         for variable, value in zip(row, ("AD000123", "Bb.1", "EXAMPLE", "12")):
             variable.set(value)
-        self.assertFalse(write_button.instate(["disabled"]))
+        self.assertNotEqual(str(write_button.cget("state")), "disabled")
         self.tab._start("update", [self.board])
         self.deliver_next()
         self.assertEqual([variable.get() for variable in row],
                          ["AD000123", "Bb.1", "EXAMPLE", "12"])
         self.assertEqual(self.tab._templates[self.board.board],
                          ["AD000123", "Bb.1", "EXAMPLE", "12"])
-        self.assertTrue(write_button.instate(["disabled"]))
+        self.assertEqual(str(write_button.cget("state")), "disabled")
 
         self.tab._start("read", [self.board])
         self.deliver_next()
-        self.assertTrue(write_button.instate(["disabled"]))
+        self.assertEqual(str(write_button.cget("state")), "disabled")
         row[1].set("Zz.9")
-        self.assertFalse(write_button.instate(["disabled"]))
+        self.assertNotEqual(str(write_button.cget("state")), "disabled")
 
     def test_auto_uses_loaded_defaults_ignoring_operator_values_after_readback(self):
         self.tab.set_connection(True, "usb")
@@ -192,7 +194,7 @@ class HardwareInfoTabTest(unittest.TestCase):
                          ("", "Aa.0", "PA1901-VV1-WVTR-000001", 1))
         self.assertEqual([var.get() for var in row],
                          ["", "Aa.0", "PA1901-VV1-WVTR-000001", "1"])
-        self.assertTrue(self.tab._buttons[self.board.board][0].instate(["disabled"]))
+        self.assertEqual(str(self.tab._buttons[self.board.board][0].cget("state")), "disabled")
 
     def test_auto_all_programs_loaded_defaults_despite_edits_and_previous_auto(self):
         self.tab.set_connection(True, "usb")
