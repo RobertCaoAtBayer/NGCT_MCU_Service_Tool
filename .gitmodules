@@ -1,0 +1,3 @@
+[submodule "submodules/cli_api"]
+	path = submodules/cli_api
+	url = git@github.com:bayer-int/BRD_GxP_NGCT_MCU_API.git
