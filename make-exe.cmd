@@ -41,6 +41,8 @@ if not exist "%SCRIPT_DIR%firmware_upgrade\ngct_ftdi_programmer.py" (
 set BASE_DIR=%SCRIPT_DIR%
 rem convert base dir to absolute path without trailing backslash
 for %%I in ("%BASE_DIR%.") do set "BASE_DIR=%%~fI"
+rem and outside the repository, we want to put the build/dist in a sibling directory, so go up one level
+set BASE_DIR=%BASE_DIR%\..
 echo Base directory for dist/build: %BASE_DIR%
 
 set EXTRA_ARGS=--distpath "%BASE_DIR%\build\dist" --workpath "%BASE_DIR%\build\work"

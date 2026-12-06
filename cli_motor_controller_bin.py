@@ -275,9 +275,10 @@ class BinaryMotorController(McuCli):
         Prefer D2XX (``ftd2xx``): find description exactly ``NGCT``, then
         correlate against ``list_ports`` by FTDI serial number (``sn`` equal /
         prefix, or serial present in ``hwid`` as ``SER=...``) **and**
-        ``info.description`` exactly ``NGCT``. Product alone is not enough for
-        the VCP node; VID:PID alone is not used for correlation (avoids
-        selecting USB-RS485).
+        ``info.description`` exactly ``NGCT``. Windows also accepts the
+        driver's generic ``USB Serial Port`` description when VID:PID matches
+        D2XX and the serial is exact (optionally with FTDI's ``A`` suffix).
+        Product or VID:PID alone is not enough (avoids selecting USB-RS485).
 
         If D2XX is unavailable (``ImportError``) or finds no NGCT device,
         Darwin/Linux fall back to the first ``list_ports`` entry whose
@@ -331,15 +332,31 @@ class BinaryMotorController(McuCli):
                     or sn.startswith(ftdi_serial)
                     or ftdi_serial in hwid
                 )
-                if sn_match and (info.description or "") == "NGCT":
+                description_match = (info.description or "") == "NGCT"
+                if is_windows:
+                    serials = (ftdi_serial, ftdi_serial + "A")
+                    hwid_tokens = hwid.split()
+                    sn_match = sn in serials or (
+                        not sn and any(f"SER={serial}" in hwid_tokens for serial in serials)
+                    )
+                    device_id = device_info.get("id")
+                    generic_description = (info.description or "") in (
+                        "USB Serial Port",
+                        f"USB Serial Port ({info.name})",
+                    )
+                    if generic_description and isinstance(device_id, int):
+                        vid_pid = f"VID:PID={device_id >> 16:04X}:{device_id & 0xFFFF:04X}"
+                        description_match = vid_pid in hwid.upper().split()
+                if sn_match and description_match:
                     if is_windows:
                         return info.name
                     return info.device
 
         if saw_ngct:
             raise ValueError(
-                "NGCT is visible to D2XX but no VCP serial node is present "
-                "(typical with D2xxHelper / AppleUSBFTDI blocked); "
+                "NGCT is visible to D2XX but no matching VCP serial node was found "
+                "(check the FTDI VCP driver on Windows; on macOS, "
+                "D2xxHelper / AppleUSBFTDI may block VCP); "
                 "Debug Console cannot open."
             )
         return _pyserial_exact_ngct()

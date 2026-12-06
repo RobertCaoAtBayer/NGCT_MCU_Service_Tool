@@ -565,6 +565,71 @@ class UsbPortTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"D2xxHelper|no VCP serial node"):
             self._run_find_mcu_debug_port("Darwin", ports, ftdi=self._d2xx_ngct_module())
 
+    def test_find_mcu_debug_port_windows_generic_ftdi_description(self):
+        ports = [
+            self._fake_comport(
+                device="COM3", name="COM3",
+                description="Intel(R) Active Management Technology - SOL (COM3)",
+                serial_number=None, hwid="PCI\\VEN_8086&DEV_7A6B",
+            ),
+            self._fake_comport(
+                device="COM4", name="COM4",
+                description="USB Serial Device (COM4)",
+                serial_number="0000000000001",
+                hwid="USB VID:PID=0000:0002 SER=0000000000001",
+            ),
+            self._fake_comport(
+                device="COM5", name="COM5",
+                description="USB Serial Port (COM5)",
+                serial_number="AV0LTPR0A",
+                hwid="USB VID:PID=0403:6001 SER=AV0LTPR0A",
+            ),
+            self._fake_comport(
+                device="COM26", name="COM26",
+                description="USB Serial Port (COM26)",
+                serial_number="B003G0IBA",
+                hwid="USB VID:PID=0403:6001 SER=B003G0IBA",
+            ),
+        ]
+        self.assertEqual(
+            self._run_find_mcu_debug_port("Windows", ports, ftdi=self._d2xx_ngct_module()),
+            "COM26",
+        )
+
+    def test_find_mcu_debug_port_windows_generic_requires_serial_and_vid_pid(self):
+        for serial, hwid in (
+            ("AV0LTPR0A", "USB VID:PID=0403:6001 SER=AV0LTPR0A"),
+            ("B003G0IBA", "USB VID:PID=0000:0002 SER=B003G0IBA"),
+            ("B003G0IBA", "PCI\\B003G0IBA"),
+            ("B003G0IBAX", "USB VID:PID=0403:6001 SER=B003G0IBAX"),
+            (None, "USB VID:PID=0403:6001 SER=B003G0IBAX"),
+        ):
+            with self.subTest(serial=serial, hwid=hwid):
+                ports = [self._fake_comport(
+                    device="COM26", name="COM26",
+                    description="USB Serial Port (COM26)",
+                    serial_number=serial, hwid=hwid,
+                )]
+                with self.assertRaises(ValueError):
+                    self._run_find_mcu_debug_port(
+                        "Windows", ports, ftdi=self._d2xx_ngct_module()
+                    )
+
+    def test_find_mcu_debug_port_windows_generic_exact_or_hwid_serial(self):
+        for serial in ("B003G0IB", None):
+            with self.subTest(serial=serial):
+                ports = [self._fake_comport(
+                    device="COM26", name="COM26", description="USB Serial Port",
+                    serial_number=serial,
+                    hwid="USB VID:PID=0403:6001 SER=B003G0IBA",
+                )]
+                self.assertEqual(
+                    self._run_find_mcu_debug_port(
+                        "Windows", ports, ftdi=self._d2xx_ngct_module()
+                    ),
+                    "COM26",
+                )
+
     def test_find_mcu_debug_port_empty_or_import_error_falls_back_to_ngct_on_darwin(self):
         """Empty D2XX / ImportError on Darwin → pyserial exact NGCT description."""
         ngct_looking_ports = [

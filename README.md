@@ -8,7 +8,7 @@ Cursor agents: see [`AGENTS.md`](AGENTS.md) and `.cursor/rules/` / `.cursor/agen
 
 ```
 git clone --recurse-submodules <this-repo-url>
-cd Actago_MCU_Service_Tool
+cd NGCT_MCU_Service_Tool
 ```
 
 If the clone already exists without submodules:
@@ -44,6 +44,14 @@ python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
 ```
+
+On Windows, launch with `python -m service_tool` from the activated environment;
+`python3` may resolve to the Microsoft Store alias instead. Debug USB detection
+uses D2XX's exact `NGCT` description to identify the FTDI device. Its Windows VCP
+may be named `USB Serial Port (COM26)` rather than `NGCT`: the tool accepts that
+generic description only with a matching D2XX VID/PID and serial number
+(optionally suffixed with `A` by the FTDI driver). Unrelated FTDI adapters are
+not selected.
 
 ### Firmware upgrade scripts
 
@@ -94,11 +102,20 @@ python -m service_tool --output_dir D:\logs --db_dir D:\register
 
 ### Build Windows EXE
 
+From the repository root, activate the virtual environment with the project
+dependencies installed (including PyInstaller), then run:
+
 ```
 make-exe.cmd
 ```
 
-PyInstaller writes `ServiceTool.exe` to `build\dist\` (work files under `build\work\`). The onefile build excludes unused scientific packages from the shared venv to keep size down; `sqlite3` and `ftd2xx` remain available.
+The script uses the active virtual environment's Python. If no virtual
+environment is active, it looks for
+`%LOCALAPPDATA%\Programs\Python\Python313\python.exe`. PyInstaller writes
+`ServiceTool.exe` to `..\build\dist\` and temporary build files to
+`..\build\work\` (both relative to the repository root). The onefile build
+excludes unused scientific packages from the shared venv to keep size down;
+`sqlite3` and `ftd2xx` remain available.
 
 - **USB** (default): before the GUI starts, requires an MCU PCDC port (Windows: `USB Serial Device`; macOS: `/dev/cu.usbmodem…`) and an NGCT FTDI debug port (D2XX `NGCT` with serial-correlated VCP; on Darwin/Linux, exact-`NGCT` VCP if D2XX is empty). If either is missing, the process prints an error to stderr and exits without opening the GUI. On success it auto-connects both streams. Firmware upgrade on macOS also needs D2XX — see **macOS: FTDI D2XX** above.
 - **TCP** (`--tcp HOST:PORT`): binary CLI to that endpoint; debug CLI to `HOST:(PORT+1)` (example `--tcp 127.0.0.1:5555` → debug `5556`). Start the simulator first. The **Simulator** tab appears for a live TCP session and sends `DEBUG_STRING` actions (install syringe, find-plunger position, motor volume, fluid type, hardware signals).
