@@ -43,7 +43,7 @@ def board_label(name: str) -> str:
 
 class HardwareInfoTab(ttk.Frame):
     HEADERS = ("Board", "SubSystemSN", "Revision", "ManufacturingSN", "FW", "Write", "Auto")
-    WIDTHS = (20, 8, 20, 2)
+    WIDTHS = (20, 8, 26, 2)
     FW_COLUMN = 4  # 1-based grid column of the firmware-behavior entry
 
     def __init__(self, parent, worker, *, defaults_path=None, db_path=None):
@@ -143,7 +143,7 @@ class HardwareInfoTab(ttk.Frame):
                 self._entries.append(entry)
                 variable.trace_add("write", lambda *_args, b=board.board, i=col - 1: self._edited(b, i))
             self._borders[board.board] = borders
-            update = tk.Button(table, text="...", width=1, padx=0, pady=0, highlightthickness=0,
+            update = tk.Button(table, text="...", width=3, padx=0, pady=0, highlightthickness=0,
                                font=row_button_font, command=lambda b=board: self._start("update", [b]))
             auto = tk.Button(table, text="Auto", width=5, padx=2, pady=0, highlightthickness=0,
                              font=row_button_font, command=lambda b=board: self._start("auto", [b]))
