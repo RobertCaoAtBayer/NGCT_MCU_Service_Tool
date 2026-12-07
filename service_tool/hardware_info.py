@@ -103,6 +103,11 @@ def _check_string(board: str, field: str, value: str, limit: int, *, template: b
         raise ValueError(f"{board}: replace unresolved '?' in {field} before programming")
 
 
+def mcu_revision(revision: str) -> str:
+    """Revision text sent to the MCU: everything after the last ';' (the MCU prepends its own hardware version)."""
+    return revision.rpartition(";")[2]
+
+
 def load_defaults(path: Path | None = None, allocator_module=None) -> tuple[BoardDefaults, ...]:
     path = path or (Path(__file__).resolve().parent / "defaults" / "hardware_info_defaults.json")
     allocator_module = allocator_module or load_allocator_module()
@@ -167,7 +172,7 @@ def validate_values(defaults: BoardDefaults, values: HardwareValues, *, auto: bo
     # An empty SubSystemSN is allowed for Update: it clears the board and marks its old serial removed.
     if serial and not auto and is_unconfigured(serial):
         raise ValueError(f"{defaults.board}: enter a configured SubSystemSN, or leave it empty to clear the board")
-    _check_string(defaults.board, "Revision", values.revision, 8)
+    _check_string(defaults.board, "Revision", mcu_revision(values.revision), 8)
     _check_string(defaults.board, "ManufacturingSN", values.manufacture_serial, 32)
     text = values.firmware_behavior
     if any(c.isspace() or c == "," for c in text):
@@ -559,7 +564,7 @@ class HardwareOperations:
     @staticmethod
     def _set(cli, board: BoardDefaults, values: HardwareValues):
         command = McuCommandMsg.SET_HARDWARE_INFO_Command(
-            hardware_type=board.hardware_type, serial=values.serial, revision=values.revision,
+            hardware_type=board.hardware_type, serial=values.serial, revision=mcu_revision(values.revision),
             manufacture_serial=values.manufacture_serial or values.serial,
             firmware_behavior_id=int(values.firmware_behavior),
         )

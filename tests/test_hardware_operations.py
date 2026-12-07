@@ -97,6 +97,20 @@ class HardwareOperationsTest(unittest.TestCase):
         self.assertIsNone(self.row(""))
         self.assertEqual(self.register.snapshot_metadata("FLUSH_AD", result.allocated_serial), (1, "confirmed"))
 
+    def test_set_sends_only_revision_text_after_semicolon(self):
+        cli = FakeController()
+        board = replace(self.board, revision="HWVER1;Aa.0")
+        result = self.ops.auto(cli, board, self.values, external_tools_acknowledged=True)
+        self.assertEqual(result.status, "assigned", result.detail)
+        self.assertEqual(cli.write_commands[0].revision, "Aa.0")
+        self.assertEqual(result.values.revision, "HWVER1;Aa.0")
+
+    def test_validate_checks_only_the_revision_sent_to_mcu(self):
+        values = validate_values(self.board, HardwareValues("", "HWVERSION1;Aa.0", "MANUFACTURER", "1"))
+        self.assertEqual(values.revision, "HWVERSION1;Aa.0")
+        with self.assertRaises(ValueError):
+            validate_values(self.board, HardwareValues("", "HWVER1;ABCDEFGHI", "MANUFACTURER", "1"))
+
     def test_auto_ignores_all_operator_values_and_readback_fields(self):
         data = McuResponseMsg.GET_HARDWARE_INFO_Response(
             serial="NA_BOARD", revision="OLD", manufacture_serial="", firmware_behavior_id=42)
