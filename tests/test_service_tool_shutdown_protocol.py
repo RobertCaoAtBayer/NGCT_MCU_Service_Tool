@@ -312,13 +312,22 @@ class _Register:
 class _Controller:
     def __init__(self, result, data, set_response=None, digest_ok=True):
         self.response = SimpleNamespace(result=result, data=data)
-        self.set_response = set_response or SimpleNamespace(
-            result=Result.RESULT_OK, data=McuResponseMsg.SET_HARDWARE_INFO_Response()
-        )
+        if set_response is None:
+            self._set_responses = None
+            self.set_response = SimpleNamespace(
+                result=Result.RESULT_OK, data=McuResponseMsg.SET_HARDWARE_INFO_Response()
+            )
+        elif isinstance(set_response, list):
+            self._set_responses = list(set_response)
+            self.set_response = None
+        else:
+            self._set_responses = None
+            self.set_response = set_response
         self.digest_ok = digest_ok
         self.reads = 0
         self.writes = 0
         self.digests = 0
+        self.write_commands = []
 
     def send_get_hardware_info(self, command):
         self.reads += 1
@@ -332,6 +341,9 @@ class _Controller:
 
     def send_set_hardware_info(self, command):
         self.writes += 1
+        self.write_commands.append(command)
+        if self._set_responses is not None:
+            return self._set_responses.pop(0)
         return self.set_response
 
 
@@ -370,6 +382,7 @@ class ProtocolResultTest(unittest.TestCase):
                 self.assertIn(Result.Name(result), read_outcome.detail)
 
     def test_get_fail_never_allocates_even_with_typed_response(self):
+        # data=None / no matched GET reply: still no probe write and no allocate.
         cli = _Controller(Result.RESULT_FAIL, None)
         outcome = self.operations.auto(cli, self.board, self.values)
         self.assertEqual(outcome.status, "failed")
@@ -378,13 +391,28 @@ class ProtocolResultTest(unittest.TestCase):
         self.assertEqual(cli.reads, 1)
         self.assertEqual(cli.writes, 0)
         self.assertEqual(self.register.allocator.calls, 0)
+
+        # Typed RESULT_FAIL: Auto may empty-SET probe (± assign). Successful probe + assign uses two SETs.
         cli = _Controller(Result.RESULT_FAIL, McuResponseMsg.GET_HARDWARE_INFO_Response())
         outcome = self.operations.auto(cli, self.board, self.values)
-        self.assertEqual(outcome.status, "failed")
-        self.assertIn("manual Update", outcome.detail)
+        self.assertEqual(outcome.status, "assigned", outcome.detail)
+        self.assertEqual(cli.writes, 2)
+        self.assertEqual(self.register.allocator.calls, 1)
+        self.assertEqual(
+            (cli.write_commands[0].serial, cli.write_commands[0].revision,
+             cli.write_commands[0].manufacture_serial),
+            ("", "", ""),
+        )
+        self.assertEqual(
+            (cli.write_commands[1].serial, cli.write_commands[1].manufacture_serial),
+            ("", "N/A000001"),
+        )
+        self.assertIn("Accepted Auto-only risk", outcome.detail)
         self.assertFalse(outcome.quarantine_session)
-        self.assertEqual(cli.writes, 0)
-        self.assertEqual(self.register.allocator.calls, 0)
+
+        # Blank GET OK still allocates with a single assign SET (no empty probe).
+        self.register = _Register()
+        self.operations = _AcknowledgedOperations(self.register)
         cli = _Controller(Result.RESULT_OK, McuResponseMsg.GET_HARDWARE_INFO_Response())
         outcome = self.operations.auto(cli, self.board, self.values)
         self.assertEqual(outcome.status, "assigned")

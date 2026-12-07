@@ -25,15 +25,17 @@ from service_tool.hardware_info import (
 
 
 class FakeController:
-    def __init__(self, read_response=None, write_responses=None):
+    def __init__(self, read_response=None, write_responses=None, digest_ok=True):
         self.read_response = read_response or SimpleNamespace(
             result=Result.RESULT_OK, data=McuResponseMsg.GET_HARDWARE_INFO_Response()
         )
         self.write_responses = list(write_responses or [
             SimpleNamespace(result=Result.RESULT_OK, data=McuResponseMsg.SET_HARDWARE_INFO_Response())
         ])
+        self.digest_ok = digest_ok
         self.read_commands = []
         self.write_commands = []
+        self.digest_commands = []
 
     def send_get_hardware_info(self, command):
         self.read_commands.append(command)
@@ -42,6 +44,12 @@ class FakeController:
     def send_set_hardware_info(self, command):
         self.write_commands.append(command)
         return self.write_responses.pop(0)
+
+    def send_digest(self, command):
+        self.digest_commands.append(command)
+        if self.digest_ok:
+            return SimpleNamespace(result=Result.RESULT_OK, data=McuResponseMsg.DIGEST_Response())
+        return SimpleNamespace(result=Result.RESULT_FAIL, data=None)
 
 
 class HardwareOperationsTest(unittest.TestCase):
@@ -427,7 +435,10 @@ class HardwareOperationsTest(unittest.TestCase):
         self.assertIsNone(self.row("MANUFACTURER000001"))
 
     def test_missing_set_response_warns_that_board_may_have_written(self):
-        cli = FakeController(write_responses=[SimpleNamespace(result=Result.RESULT_FAIL, data=None)])
+        cli = FakeController(
+            write_responses=[SimpleNamespace(result=Result.RESULT_FAIL, data=None)],
+            digest_ok=False,
+        )
         result = self.ops.auto(cli, self.board, self.values, external_tools_acknowledged=True)
         self.assertEqual(result.status, "failed")
         self.assertTrue(result.halt_batch)
@@ -450,15 +461,112 @@ class HardwareOperationsTest(unittest.TestCase):
         self.assertIn("Serial MANUFACTURER000001 remains reserved", result.detail)
         self.assertEqual(self.row("MANUFACTURER000001"), ("FLUSH_AD", "auto", None))
 
-    def test_explicit_get_failure_never_allocates_or_overwrites(self):
-        response = SimpleNamespace(
+    def _typed_get_fail(self):
+        return SimpleNamespace(
             result=Result.RESULT_FAIL, data=McuResponseMsg.GET_HARDWARE_INFO_Response()
         )
-        cli = FakeController(read_response=response)
+
+    def test_auto_get_fail_probe_set_rejected_does_not_allocate(self):
+        rejected = SimpleNamespace(result=Result.RESULT_FAIL, data=McuResponseMsg.SET_HARDWARE_INFO_Response())
+        cli = FakeController(read_response=self._typed_get_fail(), write_responses=[rejected])
         result = self.ops.auto(cli, self.board, self.values, external_tools_acknowledged=True)
         self.assertEqual(result.status, "failed")
-        self.assertFalse(cli.write_commands)
+        self.assertEqual(len(cli.write_commands), 1)
+        probe = cli.write_commands[0]
+        self.assertEqual(
+            (probe.serial, probe.revision, probe.manufacture_serial, probe.firmware_behavior_id),
+            ("", "", "", 1),
+        )
+        self.assertFalse(result.halt_batch or result.quarantine_session)
+        self.assertIsNone(result.allocated_serial)
         self.assertIsNone(self.row("MANUFACTURER000001"))
+        self.assertIn("presence probe SET rejected", result.detail)
+        self.assertNotIn("Accepted Auto-only risk", result.detail)
+
+    def test_auto_get_fail_probe_ok_then_allocates_and_assigns(self):
+        ok = SimpleNamespace(result=Result.RESULT_OK, data=McuResponseMsg.SET_HARDWARE_INFO_Response())
+        cli = FakeController(read_response=self._typed_get_fail(), write_responses=[ok, ok])
+        original_allocate = self.register.allocator.allocate
+
+        def allocate_after_probe(*args, **kwargs):
+            self.assertEqual(len(cli.write_commands), 1)
+            self.assertIsNone(self.row("MANUFACTURER000001"))
+            return original_allocate(*args, **kwargs)
+
+        self.register.allocator.allocate = allocate_after_probe
+        result = self.ops.auto(cli, self.board, self.values, external_tools_acknowledged=True)
+        self.assertEqual(result.status, "assigned", result.detail)
+        self.assertEqual(len(cli.write_commands), 2)
+        probe, assign = cli.write_commands
+        self.assertEqual(
+            (probe.serial, probe.revision, probe.manufacture_serial, probe.firmware_behavior_id),
+            ("", "", "", 1),
+        )
+        self.assertEqual(
+            (assign.serial, assign.revision, assign.manufacture_serial, assign.firmware_behavior_id),
+            ("", "Aa.0", "MANUFACTURER000001", 1),
+        )
+        self.assertEqual(result.allocated_serial, "MANUFACTURER000001")
+        self.assertEqual(self.row("MANUFACTURER000001"), ("FLUSH_AD", "auto", 1))
+        self.assertIn("Accepted Auto-only risk", result.detail)
+
+    def test_auto_get_fail_probe_set_unknown_sync_rules_no_allocate(self):
+        silent = SimpleNamespace(result=Result.RESULT_FAIL, data=None)
+        for digest_ok, halt in ((True, False), (False, True)):
+            with self.subTest(digest_ok=digest_ok):
+                cli = FakeController(
+                    read_response=self._typed_get_fail(),
+                    write_responses=[silent],
+                    digest_ok=digest_ok,
+                )
+                result = self.ops.auto(cli, self.board, self.values, external_tools_acknowledged=True)
+                self.assertEqual(result.status, "failed")
+                self.assertEqual(len(cli.write_commands), 1)
+                self.assertEqual(
+                    (cli.write_commands[0].serial, cli.write_commands[0].manufacture_serial),
+                    ("", ""),
+                )
+                self.assertEqual(result.halt_batch, halt)
+                self.assertFalse(result.quarantine_session)
+                self.assertIsNone(result.allocated_serial)
+                self.assertIsNone(self.row("MANUFACTURER000001"))
+                self.assertIn("may have been cleared", result.detail)
+                self.assertIn("no serial was allocated", result.detail)
+                self.assertNotIn("Accepted Auto-only risk", result.detail)
+                if digest_ok:
+                    self.assertEqual(len(cli.digest_commands), 1)
+                    self.assertIn("Link resynchronized", result.detail)
+                else:
+                    self.assertEqual(len(cli.digest_commands), HardwareOperations.SYNC_ATTEMPTS)
+
+    def test_auto_get_fail_probe_ok_assign_fail_leaves_uncertain(self):
+        ok = SimpleNamespace(result=Result.RESULT_OK, data=McuResponseMsg.SET_HARDWARE_INFO_Response())
+        rejected = SimpleNamespace(result=Result.RESULT_FAIL, data=McuResponseMsg.SET_HARDWARE_INFO_Response())
+        cli = FakeController(read_response=self._typed_get_fail(), write_responses=[ok, rejected])
+        result = self.ops.auto(cli, self.board, self.values, external_tools_acknowledged=True)
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(len(cli.write_commands), 2)
+        self.assertEqual(
+            (cli.write_commands[0].serial, cli.write_commands[0].manufacture_serial),
+            ("", ""),
+        )
+        self.assertEqual(
+            (cli.write_commands[1].serial, cli.write_commands[1].manufacture_serial),
+            ("", "MANUFACTURER000001"),
+        )
+        self.assertEqual(result.allocated_serial, "MANUFACTURER000001")
+        self.assertEqual(self.register.snapshot_metadata("FLUSH_AD", "MANUFACTURER000001"), (None, "uncertain"))
+        self.assertFalse(result.halt_batch or result.quarantine_session)
+        self.assertIn("Accepted Auto-only risk", result.detail)
+
+    def test_read_get_fail_does_not_send_empty_set(self):
+        cli = FakeController(read_response=self._typed_get_fail())
+        result = self.ops.read(cli, self.board)
+        self.assertEqual(result.status, "failed")
+        self.assertFalse(cli.write_commands)
+        self.assertFalse(result.halt_batch or result.quarantine_session)
+        self.assertIn("RESULT_FAIL", result.detail)
+        self.assertIn("manual Update", result.detail)
 
     def test_post_write_metadata_failure_is_reported_without_releasing_serial(self):
         with patch.object(self.register, "update_behavior", side_effect=sqlite3.OperationalError("disk error")):

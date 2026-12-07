@@ -64,6 +64,10 @@ class HardwareProtocolError(RuntimeError):
     """A definite protocol rejection, rather than an unconfigured board."""
 
 
+class HardwareGetResultFail(HardwareProtocolError):
+    """GET returned RESULT_FAIL with typed response data (unconfigured vs faulty ambiguous)."""
+
+
 class HardwareReadTransportError(OSError):
     """A read with an uncertain transport or response state."""
 
@@ -78,6 +82,13 @@ class HardwareSetRejected(RuntimeError):
 
 class HardwareGuardError(RuntimeError):
     """The register operation guard could not be acquired."""
+
+
+# Auto-only: typed GET FAIL + successful empty SET can clear a previously configured board, then allocate.
+_AUTO_EMPTY_PROBE_RISK = (
+    " Accepted Auto-only risk: typed GET FAIL + successful empty SET can clear a board that was "
+    "configured but returned FAIL on GET, then issue a new serial."
+)
 
 
 _STATUS_UNCHECKED = object()
@@ -547,7 +558,7 @@ class HardwareOperations:
         if response.result not in (Result.RESULT_OK, Result.RESULT_FAIL):
             raise HardwareProtocolError(f"GET rejected by MCU: {_result_name(response.result)}")
         if response.result == Result.RESULT_FAIL:
-            raise HardwareProtocolError(
+            raise HardwareGetResultFail(
                 "GET returned RESULT_FAIL; an unconfigured board cannot be distinguished from a faulty configured board. "
                 "Inspect the board and use manual Update if appropriate."
             )
@@ -560,6 +571,11 @@ class HardwareOperations:
             return HardwareValues(serial, revision, manufacture, str(behavior))
         except (AttributeError, TypeError, ValueError) as exc:
             raise HardwareReadTransportError(f"GET returned malformed hardware data: {exc}") from exc
+
+    @staticmethod
+    def _empty_identity_values(board: BoardDefaults) -> HardwareValues:
+        """Validated empty SubSystemSN/ManufacturingSN/revision payload (same wire shape as empty Update)."""
+        return validate_values(board, HardwareValues("", "", "", ""))
 
     @staticmethod
     def _set(cli, board: BoardDefaults, values: HardwareValues):
@@ -830,6 +846,7 @@ class HardwareOperations:
     def _auto_operation(self, cli, board, values, active):
         serial = None
         submitted = None
+        presence_probed = False
         try:
             self.register.prepare()
             if not active():
@@ -838,6 +855,33 @@ class HardwareOperations:
                 read = self._read(cli, board)
             except HardwareReadTransportError as exc:
                 return self._read_failure(cli, board, "auto", exc, " Board was not written.")
+            except HardwareGetResultFail:
+                # Auto-only presence probe: typed GET FAIL may mean unconfigured NVM. Do not allocate /
+                # record / mark_removed on the probe; do not re-GET or call _clear_operation.
+                if not active():
+                    return HardwareResult(
+                        board.board, "auto", "failed",
+                        "Connection closed before empty-serial presence probe; board was not written.")
+                empty = self._empty_identity_values(board)
+                try:
+                    self._set(cli, board, empty)
+                except HardwareSetRejected as exc:
+                    return HardwareResult(
+                        board.board, "auto", "failed",
+                        f"Empty-serial presence probe SET rejected ({exc}); board was not written and no "
+                        "serial was allocated. USB session kept open.")
+                except Exception as exc:
+                    halt = not self._synchronize(cli)
+                    link = (" The link could not be resynchronized, so the remaining boards were not processed."
+                            if halt else " Link resynchronized.")
+                    return HardwareResult(
+                        board.board, "auto", "failed",
+                        f"Empty-serial presence probe SET outcome unknown ({exc}); the board may have been "
+                        f"cleared and no serial was allocated.{link} USB session kept open.",
+                        halt_batch=halt)
+                # Probe SET OK → treat as unconfigured blank and fall through to allocate/assign.
+                read = HardwareValues("", "", "", "")
+                presence_probed = True
             configured = read is not None and not is_unconfigured(read.serial)
             if configured:
                 try:
@@ -886,6 +930,12 @@ class HardwareOperations:
                     detail = (f"ManufacturingSN already present; serial {derived} already in the register; "
                               "skipped without allocating a serial.")
                 return HardwareResult(board.board, "auto", "skipped", detail, read, allocated_serial=derived)
+
+            def _finish(result: HardwareResult) -> HardwareResult:
+                if presence_probed:
+                    return replace(result, detail=result.detail + _AUTO_EMPTY_PROBE_RISK)
+                return result
+
             module = getattr(self.register, "module", None) or load_allocator_module()
             # Probe length with the first counter so Auto fails before reservation if the template is too long.
             probe = board.manufacture_serial + module.format_counter(1)
@@ -899,48 +949,56 @@ class HardwareOperations:
                     board.board, serial_prefix=board.manufacture_serial, reserve_uncertain=True,
                     reservation_token=reservation_token, subsystem_sn="")
             except Exception as exc:
-                return HardwareResult(
+                return _finish(HardwareResult(
                     board.board, "auto", "failed",
                     f"SET was not sent; serial reservation could not be confirmed: {exc}. "
-                    "Inspect the register before retrying.", halt_batch=True)
+                    "Inspect the register before retrying.", halt_batch=True))
             submitted = HardwareValues("", board.revision, serial, str(board.firmware_behavior_id))
             try:
                 submitted = validate_values(board, submitted, auto=True)
             except Exception as exc:
-                return HardwareResult(
+                return _finish(HardwareResult(
                     board.board, "auto", "failed",
                     f"SET was not sent: {exc}. Serial {serial} remains reserved with uncertain status. "
                     "Inspect and reconcile the board and register before retrying.", submitted, halt_batch=True,
-                    allocated_serial=serial)
+                    allocated_serial=serial))
             try:
                 ready = active()
             except Exception as exc:
-                return HardwareResult(
+                return _finish(HardwareResult(
                     board.board, "auto", "failed",
                     f"SET was not sent ({exc}); serial {serial} remains reserved with uncertain status. "
                     "Inspect and reconcile the register before retrying.", submitted, halt_batch=True,
-                    allocated_serial=serial)
+                    allocated_serial=serial))
             if not ready:
-                return HardwareResult(
+                return _finish(HardwareResult(
                     board.board, "auto", "failed",
                     f"Connection closed before SET; serial {serial} remains reserved with uncertain status. "
                     "Inspect and reconcile the register before retrying.", submitted, halt_batch=True,
-                    allocated_serial=serial)
+                    allocated_serial=serial))
             try:
                 self._set(cli, board, submitted)
             except HardwareSetRejected as exc:
-                return self._reserved_failure(cli, board, "auto", submitted,
-                                              f"{exc}; the board may be partially changed", allocated_serial=serial)
+                return _finish(self._reserved_failure(
+                    cli, board, "auto", submitted,
+                    f"{exc}; the board may be partially changed", allocated_serial=serial))
             except Exception as exc:
-                return self._reserved_failure(cli, board, "auto", submitted,
-                                              f"SET outcome unknown ({exc}); the board may have been written",
-                                              no_response=True, allocated_serial=serial)
-            return self._after_write(board, "auto", submitted, None, reservation_token, allocated_serial=serial)
+                return _finish(self._reserved_failure(
+                    cli, board, "auto", submitted,
+                    f"SET outcome unknown ({exc}); the board may have been written",
+                    no_response=True, allocated_serial=serial))
+            return _finish(self._after_write(board, "auto", submitted, None, reservation_token,
+                                             allocated_serial=serial))
         except Exception as exc:
             if serial is not None:
+                detail = (f"{exc}. Serial {serial} remains reserved with uncertain status. "
+                          "Inspect and reconcile the board and register before retrying.")
+                if presence_probed:
+                    detail += _AUTO_EMPTY_PROBE_RISK
                 return HardwareResult(
-                    board.board, "auto", "failed",
-                    f"{exc}. Serial {serial} remains reserved with uncertain status. "
-                    "Inspect and reconcile the board and register before retrying.", submitted, halt_batch=True,
+                    board.board, "auto", "failed", detail, submitted, halt_batch=True,
                     allocated_serial=serial)
-            return HardwareResult(board.board, "auto", "failed", str(exc))
+            detail = str(exc)
+            if presence_probed:
+                detail += _AUTO_EMPTY_PROBE_RISK
+            return HardwareResult(board.board, "auto", "failed", detail)

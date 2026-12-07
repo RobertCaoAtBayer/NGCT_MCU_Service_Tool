@@ -38,7 +38,7 @@ from pycli import CommonEnums, MCU_CLI_VERSION
 MCU_CLI_MINOR_VERSION = CommonEnums.ConstantDefinitions.MCU_CLI_MINOR_VERSION
 
 CLOSE_WARNING_DELAY_S = 5.0
-TOOL_VERSION = "0.1.0"
+TOOL_VERSION = "1.0.0"
 HARDWARE_DEFAULTS_FILENAME = "hardware_info_defaults.json"
 
 
