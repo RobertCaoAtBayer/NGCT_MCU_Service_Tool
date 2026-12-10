@@ -25,7 +25,7 @@ from service_tool.hardware_info import (
 
 
 class FakeController:
-    def __init__(self, read_response=None, write_responses=None, digest_ok=True):
+    def __init__(self, read_response=None, write_responses=None, digest_ok=True, receive_delay=0.1):
         self.read_response = read_response or SimpleNamespace(
             result=Result.RESULT_OK, data=McuResponseMsg.GET_HARDWARE_INFO_Response()
         )
@@ -33,16 +33,22 @@ class FakeController:
             SimpleNamespace(result=Result.RESULT_OK, data=McuResponseMsg.SET_HARDWARE_INFO_Response())
         ])
         self.digest_ok = digest_ok
+        self.receive_delay = receive_delay
         self.read_commands = []
         self.write_commands = []
+        self.write_response_delays = []
         self.digest_commands = []
+
+    def get_receive_delay(self):
+        return self.receive_delay
 
     def send_get_hardware_info(self, command):
         self.read_commands.append(command)
         return self.read_response
 
-    def send_set_hardware_info(self, command):
+    def send_set_hardware_info(self, command, response_delay=None):
         self.write_commands.append(command)
+        self.write_response_delays.append(response_delay)
         return self.write_responses.pop(0)
 
     def send_digest(self, command):
@@ -104,6 +110,40 @@ class HardwareOperationsTest(unittest.TestCase):
         self.assertIsNone(subsystem)
         self.assertIsNone(self.row(""))
         self.assertEqual(self.register.snapshot_metadata("FLUSH_AD", result.allocated_serial), (1, "confirmed"))
+
+    def test_set_uses_nvm_extra_response_delay(self):
+        cli = FakeController(receive_delay=0.1)
+        result = self.ops.auto(cli, self.board, self.values, external_tools_acknowledged=True)
+        self.assertEqual(result.status, "assigned", result.detail)
+        self.assertEqual(
+            cli.write_response_delays,
+            [0.1 + HardwareOperations.NVM_WRITE_EXTRA_RESPONSE_DELAY_S],
+        )
+
+    def test_set_omits_response_delay_when_cli_has_no_receive_delay(self):
+        cli = FakeController()
+        cli.get_receive_delay = None  # instance shadows class method; not callable → no response_delay kwarg
+        result = self.ops.auto(cli, self.board, self.values, external_tools_acknowledged=True)
+        self.assertEqual(result.status, "assigned", result.detail)
+        self.assertEqual(cli.write_response_delays, [None])
+
+    def test_set_omits_response_delay_when_cli_receive_delay_invalid(self):
+        for bad_delay in (-1, True, "not-a-number"):
+            with self.subTest(bad_delay=bad_delay):
+                cli = FakeController()
+                cli.receive_delay = bad_delay
+                result = self.ops.auto(cli, self.board, self.values, external_tools_acknowledged=True)
+                self.assertEqual(result.status, "assigned", result.detail)
+                self.assertEqual(cli.write_response_delays, [None])
+
+    def test_nvm_write_response_delay_computes_extra_from_cli(self):
+        cli = SimpleNamespace()
+        self.assertIsNone(HardwareOperations._nvm_write_response_delay(cli))
+        cli.get_receive_delay = lambda: 2.5
+        self.assertEqual(
+            HardwareOperations._nvm_write_response_delay(cli),
+            2.5 + HardwareOperations.NVM_WRITE_EXTRA_RESPONSE_DELAY_S,
+        )
 
     def test_set_sends_only_revision_text_after_semicolon(self):
         cli = FakeController()
@@ -582,9 +622,10 @@ class HardwareOperationsTest(unittest.TestCase):
 
     def test_auto_confirmation_does_not_clear_newer_raw_key_reservation(self):
         cli = FakeController()
-        def concurrent(command):
+        def concurrent(command, response_delay=None):
             self.assertEqual(command.serial, "")
             self.assertEqual(command.manufacture_serial, "MANUFACTURER000001")
+            self.assertEqual(response_delay, 0.1 + HardwareOperations.NVM_WRITE_EXTRA_RESPONSE_DELAY_S)
             # Simulate another tool re-reserving the same ManufacturingSN with a new token after our SET.
             self.register.record_uncertain("FLUSH_AD", "MANUFACTURER000001")
             return SimpleNamespace(result=Result.RESULT_OK, data=McuResponseMsg.SET_HARDWARE_INFO_Response())

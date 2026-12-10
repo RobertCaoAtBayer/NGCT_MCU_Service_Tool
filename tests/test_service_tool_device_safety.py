@@ -886,8 +886,11 @@ class UsbPortTest(unittest.TestCase):
             stream.write(b"abc", 3)
             stream.read(1)
             self.assertEqual(stream._serial.timeout, 0.7)
-            self.assertIn("write 616263", log.getvalue())
-            self.assertIn("read 1->1", log.getvalue())
+            body = log.getvalue()
+            # Binary MCU USB stream must remain hex (FTDI debug log is text/repr).
+            self.assertIn("write 616263", body)
+            self.assertIn("read 1->1", body)
+            self.assertNotIn("write 'abc'", body)
             log_path = open_mock.call_args.args[0]
             self.assertRegex(os.path.basename(log_path), r"^mcu_serial_log_\d{8}_\d{6}\.txt$")
             stream.close()
@@ -902,15 +905,22 @@ class UsbPortTest(unittest.TestCase):
             stream.set_read_timeout(0.05)
             stream.write(b"HELP\r", 5)
             serial_port = stream._McuUsbStream__serial_port
-            serial_port.read = MagicMock(side_effect=[b"ok\r\n", b""])
+            serial_port.read = MagicMock(side_effect=[b"ok\r\n", b"", b"\xffOK"])
             self.assertEqual(stream.read(4096, wanted_exception_on_error=False), b"ok\r\n")
             self.assertEqual(stream.read(4096, wanted_exception_on_error=False), b"")
+            self.assertEqual(stream.read(4096, wanted_exception_on_error=False), b"\xffOK")
             self.assertEqual(serial_port.timeout, 0.05)
             body = log.getvalue()
             self.assertIn("Opened FTDI debug port COM9", body)
-            self.assertIn("write 48454c500d", body)
-            self.assertIn("read 4096->4", body)
+            # Readable UTF-8/repr text — not hex dumps (binary MCU log stays hex).
+            self.assertIn("write 'HELP\\r' -> 5", body)
+            self.assertIn("read 4096->4: 'ok\\r\\n'", body)
+            self.assertNotIn("48454c500d", body)
+            self.assertNotIn("6f6b0d0a", body)
             self.assertNotIn("read 4096->0", body)
+            # Invalid UTF-8 must not crash logging; replacement chars via repr.
+            self.assertIn("\ufffdOK", body)
+            self.assertNotIn("ff4f4b", body)
             log_path = open_mock.call_args.args[0]
             self.assertRegex(os.path.basename(log_path), r"^mcu_debug_serial_log_\d{8}_\d{6}\.txt$")
             stream.close()

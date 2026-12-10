@@ -532,6 +532,9 @@ CREATE TABLE issued_serial_migrating (
 
 
 class HardwareOperations:
+    # EEPROM/NVM programming on SET_HARDWARE_INFO can outlast the normal command response delay.
+    NVM_WRITE_EXTRA_RESPONSE_DELAY_S = 0.2
+
     def __init__(self, register: SharedRegister | None = None):
         self.register = register or SharedRegister()
 
@@ -578,13 +581,28 @@ class HardwareOperations:
         return validate_values(board, HardwareValues("", "", "", ""))
 
     @staticmethod
+    def _nvm_write_response_delay(cli):
+        """Response delay for a serial NVM write: the CLI's current receive delay plus NVM_WRITE_EXTRA_RESPONSE_DELAY_S."""
+        getter = getattr(cli, "get_receive_delay", None)
+        if not callable(getter):
+            return None
+        base = getter()
+        if isinstance(base, bool) or not isinstance(base, (int, float)) or base < 0:
+            return None
+        return float(base) + HardwareOperations.NVM_WRITE_EXTRA_RESPONSE_DELAY_S
+
+    @staticmethod
     def _set(cli, board: BoardDefaults, values: HardwareValues):
         command = McuCommandMsg.SET_HARDWARE_INFO_Command(
             hardware_type=board.hardware_type, serial=values.serial, revision=mcu_revision(values.revision),
             manufacture_serial=values.manufacture_serial or values.serial,
             firmware_behavior_id=int(values.firmware_behavior),
         )
-        response = cli.send_set_hardware_info(command)
+        timeout = HardwareOperations._nvm_write_response_delay(cli)
+        if timeout is None:
+            response = cli.send_set_hardware_info(command)
+        else:
+            response = cli.send_set_hardware_info(command, response_delay=timeout)
         if response is None or not hasattr(response, "result"):
             raise OSError("SET returned no protocol response")
         if getattr(response, "data", None) is None:

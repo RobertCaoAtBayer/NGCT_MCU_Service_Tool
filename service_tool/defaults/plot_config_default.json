@@ -46,8 +46,8 @@
         "flow_adc"
       ],
       "title": "ADC vs time",
-      "y_label": "Flow (count)",
-      "secondary_ylabel": "Pressure ADC(count)",
+      "y_label": "Pressure ADC(count)",
+      "secondary_ylabel": "Flow (count)",
       "y_scale": 1.0,
       "secondary_y_scale": 1.0
     },
@@ -94,13 +94,13 @@
         "contrast_actual_speed_x100"
       ],
       "title": "",
-      "y_label": "flow",
-      "secondary_ylabel": "",
-      "y_scale": 1.0,
-      "secondary_y_scale": 1.0
+      "y_label": "Flow(ml/s)",
+      "secondary_ylabel": "Actual speed(ml/s)",
+      "y_scale": 0.01,
+      "secondary_y_scale": 0.01
     },
     {
-      "name": "mcu_temerature_humdity",
+      "name": "mcu_temperature_humidity",
       "y": [
         "temp_flush_lr_x10",
         "temp_contrast_lr_x10",
@@ -110,8 +110,8 @@
         "mcu_relative_humidity_x10"
       ],
       "title": "",
-      "y_label": "Temperature(°C)",
-      "secondary_ylabel": "Relative Humidity",
+      "y_label": "Temperature(\u00b0C)",
+      "secondary_ylabel": "Relative Humidity(%)",
       "y_scale": 0.1,
       "secondary_y_scale": 0.1
     },
@@ -124,7 +124,7 @@
         "flush_hm_state"
       ],
       "title": "",
-      "y_label": "Temperature(°C)",
+      "y_label": "Temperature(\u00b0C)",
       "secondary_ylabel": "HM State",
       "y_scale": 0.1,
       "secondary_y_scale": 1.0
@@ -138,7 +138,7 @@
         "contrast_hm_state"
       ],
       "title": "",
-      "y_label": "Temperature(°C)",
+      "y_label": "Temperature(\u00b0C)",
       "secondary_ylabel": "HM State",
       "y_scale": 0.1,
       "secondary_y_scale": 1.0
@@ -152,18 +152,66 @@
         "battery_level_pc"
       ],
       "title": "",
-      "y_label": "Temperature(°C)",
+      "y_label": "Temperature(\u00b0C)",
       "secondary_ylabel": "Battery(%)",
       "y_scale": 0.1,
+      "secondary_y_scale": 1.0
+    },
+    {
+      "name": "air_detector_contrast_adc_and_volume",
+      "y": [
+        "contrast_air_pd1_adc",
+        "contrast_air_pd2_adc"
+      ],
+      "secondary": [
+        "contrast_air_volume_x100"
+      ],
+      "title": "Contrast ADC & Air Volume",
+      "y_label": "ADC(count)",
+      "secondary_ylabel": "Air Volume(ml)",
+      "y_scale": 1.0,
+      "secondary_y_scale": 0.01
+    },
+    {
+      "name": "air_detector_flush_adc_and_volume",
+      "y": [
+        "flush_air_pd1_adc",
+        "flush_air_pd2_adc"
+      ],
+      "secondary": [
+        "flush_air_volume_x100"
+      ],
+      "title": "Flush ADC and Air Volume",
+      "y_label": "ADC(count)",
+      "secondary_ylabel": "Air Volume(ml)",
+      "y_scale": 1.0,
+      "secondary_y_scale": 0.01
+    },
+    {
+      "name": "motors_actual_speeds",
+      "y": [
+        "contrast_actual_speed_x100",
+        "flush_actual_speed_x100"
+      ],
+      "secondary": [
+        "contrast_pressure_kpa",
+        "flush_pressure_kpa"
+      ],
+      "title": "Motor Actual Speed and pressure",
+      "y_label": "Speed(ml/s)",
+      "secondary_ylabel": "Pressure(kPa)",
+      "y_scale": 0.01,
       "secondary_y_scale": 1.0
     }
   ],
   "combined": [
-    "mcu_temerature_humdity"
+    "air_detector_contrast_adc_and_volume",
+    "air_detector_flush_adc_and_volume",
+    "motors_actual_speeds"
   ],
   "shortcuts": [
     {
-      "name": "pid_presusre_speed_volume",
+      "name": "pid_pressure_speed_volume",
       "x": "time_in_ms",
       "combined": [
         "dual_pid_pressure",
@@ -202,30 +250,41 @@
       "combined": [
         "flow_vs_actual_flow"
       ],
-      "x_label": "",
-      "x_scale": 1.0
+      "x_label": "Flush actual speed(ml/s)",
+      "x_scale": 0.01
     },
     {
       "name": "mcu_temperature",
       "x": "time_in_ms",
       "combined": [
-        "mcu_temerature_humdity"
+        "mcu_temperature_humidity"
       ],
       "x_label": "Time(s)",
       "x_scale": 0.001
     },
     {
-      "name": "temperature and heat_mainainer",
+      "name": "temperature and heat_maintainer",
       "x": "time_in_ms",
       "combined": [
-        "mcu_temerature_humdity",
+        "mcu_temperature_humidity",
         "flush_heat_maintainer",
         "contrast_heat_maintainer",
         "battery_temp_and_state"
       ],
       "x_label": "Time(s)",
       "x_scale": 0.001
+    },
+    {
+      "name": "air_detectors",
+      "x": "time_in_ms",
+      "combined": [
+        "air_detector_contrast_adc_and_volume",
+        "air_detector_flush_adc_and_volume",
+        "motors_actual_speeds"
+      ],
+      "x_label": "Time(s)",
+      "x_scale": 0.001
     }
   ],
-  "active_shortcut": "mcu_temperature"
+  "active_shortcut": "air_detectors"
 }

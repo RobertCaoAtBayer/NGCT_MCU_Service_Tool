@@ -136,9 +136,10 @@ class McuDebugUsbStream(McuUsbStream):
     """USB serial stream for the FTDI NGCT debug port (115200 8N1).
 
     When ``output_dir`` is supplied to :meth:`open`, traffic is appended to a
-    timestamped ``mcu_debug_serial_log_*.txt`` (same style as the binary USB
-    stream). Empty timeout polls are not logged so the Debug Console reader
-    does not flood the file.
+    timestamped ``mcu_debug_serial_log_*.txt`` as readable UTF-8 text (control
+    characters shown via ``repr`` so each write/read stays one log line).
+    Empty timeout polls are not logged so the Debug Console reader does not
+    flood the file.
     """
 
     def __init__(self, logging: NgctCliLogger = None, read_timeout: float = None,
@@ -153,6 +154,10 @@ class McuDebugUsbStream(McuUsbStream):
         super().__init__(**kwargs)
         self._log_file = None
         self._last_log = time.monotonic()
+
+    @staticmethod
+    def _format_payload(data: bytes) -> str:
+        return repr(data.decode("utf-8", errors="replace"))
 
     def _log(self, text: str) -> None:
         if self._log_file is None:
@@ -202,12 +207,13 @@ class McuDebugUsbStream(McuUsbStream):
     def write(self, bytes_buffer: bytes, bytes_to_write: int, need_flush: bool = False):
         super().write(bytes_buffer, bytes_to_write, need_flush=need_flush)
         if bytes_to_write:
-            self._log(f"write {bytes_buffer[:bytes_to_write].hex()} -> {bytes_to_write}")
+            payload = self._format_payload(bytes_buffer[:bytes_to_write])
+            self._log(f"write {payload} -> {bytes_to_write}")
 
     def read(self, bytes_to_read: int, wanted_exception_on_error=True) -> bytes:
         data = super().read(bytes_to_read, wanted_exception_on_error=wanted_exception_on_error)
         if data:
-            self._log(f"read {bytes_to_read}->{len(data)}: {data.hex()}")
+            self._log(f"read {bytes_to_read}->{len(data)}: {self._format_payload(data)}")
         return data
 
     def close(self) -> None:

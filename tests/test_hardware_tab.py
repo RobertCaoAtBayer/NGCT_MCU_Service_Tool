@@ -275,7 +275,7 @@ class HardwareInfoTabTest(unittest.TestCase):
 
     def test_failed_set_marks_only_that_row_and_disconnect_clears_it(self):
         self.tab.set_connection(True, "usb")
-        self.controller.send_set_hardware_info = lambda _command: SimpleNamespace(
+        self.controller.send_set_hardware_info = lambda _command, response_delay=None: SimpleNamespace(
             result=Result.RESULT_FAIL, data=McuResponseMsg.SET_HARDWARE_INFO_Response()
         )
         with patch("service_tool.hardware_info_tab.messagebox.askyesno", return_value=True):
